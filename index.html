@@ -83,10 +83,11 @@ function draw(){
   l.style.backgroundSize='cover';l.style.backgroundPosition='center';
   app.dataset.fmt=S.fmt;app.dataset.fin=S.fin;app.dataset.cen=S.cen;
   document.querySelectorAll('[data-k]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S[g.dataset.k]===b.dataset.v)));
+  try{localStorage.setItem('disc.last',JSON.stringify({fmt:S.fmt,fin:S.fin,cen:S.cen,c1:S.c1,c2:S.c2,c3:S.c3}))}catch(e){}
 }
 document.querySelectorAll('[data-k]').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[g.dataset.k]=b.dataset.v;if(S.fmt==='vinyl'&&S.fin==='cover')S.fin='plain';draw()});
 ['c1','c2','c3'].forEach(k=>$(k).oninput=e=>{S[k]=e.target.value;draw()});
-$('cov').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S.cover=`url("${r.result}")`;if(S.fmt==='cd')S.fin='cover';S.cen='cover';draw()};r.readAsDataURL(f)};
+$('cov').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{coverFromTag=false;S.cover=`url("${r.result}")`;if(S.fmt==='cd')S.fin='cover';S.cen='cover';draw()};r.readAsDataURL(f)};
 function setSheet(o){if(o)setQ(false);$('sheet').classList.toggle('open',o);$('open').setAttribute('aria-expanded',o)}
 function setQ(o){if(o)setSheet(false);$('qsheet').classList.toggle('open',o)}
 $('open').onclick=()=>setSheet(!$('sheet').classList.contains('open'));
@@ -151,7 +152,6 @@ function renderQ(){
 async function go(i){
   qi=(i+Q.length)%Q.length;renderQ();
   const my=++token,au=Q[qi].f,lf=Q[qi].lrc;
-  if(coverFromTag){S.cover=null;coverFromTag=false;draw()}
   aud.src=URL.createObjectURL(au);useAudio=true;t=0;
   const fn=base(au.name);$('ttl').textContent=fn;who='';status('');
   setPlaying(true);
@@ -159,7 +159,7 @@ async function go(i){
   const tg=await tags(au);if(my!==token)return;const n=tg.title||fn;
   $('ttl').textContent=n;who=tg.artist||'';status('');Q[qi].title=n;renderQ();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:n,artist:who});
-  if(tg.picture){coverFromTag=true;let s='';tg.picture.data.forEach(b=>s+=String.fromCharCode(b));S.cover=`url("data:${tg.picture.format};base64,${btoa(s)}")`;S.cen='cover';if(S.fmt==='cd')S.fin='cover';draw()}
+  if(tg.picture){coverFromTag=true;let s='';tg.picture.data.forEach(b=>s+=String.fromCharCode(b));S.cover=`url("data:${tg.picture.format};base64,${btoa(s)}")`;draw()}else if(coverFromTag){S.cover=null;coverFromTag=false;draw()}
   if(lf){const a=parseLRC(await lf.text());if(my!==token)return;if(a.length){setLyrics(a,'Letra: archivo .lrc');return}}
   status('Buscando letra en internet…');
   const o=await online((who?who+' ':'')+n);
@@ -231,6 +231,7 @@ renderD();
 renderQ();
 addEventListener('resize',()=>render(true));
 document.fonts&&document.fonts.ready.then(()=>render(true));
+try{const z=JSON.parse(localStorage.getItem('disc.last'));if(z){Object.assign(S,z);['c1','c2','c3'].forEach(k=>$(k).value=S[k])}}catch(e){}
 draw();render(true);requestAnimationFrame(tick);
 </script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
