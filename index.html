@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Disco</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1b1530"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Disco"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=PT+Serif:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -33,16 +35,13 @@
       <button class="pill" id="fav" aria-pressed="false" aria-label="Favorita">♡</button>
       <button class="pill" id="addl">＋ Lista</button>
       <button class="pill" id="sopen">Sonido y más</button>
-      <button class="pill" id="vbtn" aria-pressed="false" hidden>Video</button>
-      <button class="pill" id="vsnd" aria-pressed="false" hidden>Sonido del video</button>
       <button class="pill" id="open" aria-expanded="false">Personalizar disco</button>
-      <label class="pill" style="cursor:pointer">Cargar canción (+ .lrc)<input id="file" type="file" accept="audio/*,video/mp4,.lrc,.mp4,.m4v,.webm,.mov,.vcd,.dat,.mpg,.mpeg" multiple hidden></label>
+      <label class="pill" style="cursor:pointer">Cargar canción (+ .lrc)<input id="file" type="file" accept="audio/*,.lrc" multiple hidden></label>
       <button class="pill" id="libopen">Álbumes</button>
       <label class="pill" style="cursor:pointer">Cargar carpeta<input id="dir" type="file" webkitdirectory hidden></label>
     </div>
   </section>
-  <section class="right"><div class="lyrics" id="lyrics"></div>
-    <div class="vbox" id="vbox"><video id="vid" muted playsinline></video><p class="vcap" id="vcap"></p><p class="vmsg" id="vmsg"></p></div></section>
+  <section class="right"><div class="lyrics" id="lyrics"></div></section>
 
   <div class="sheet" id="sheet" role="dialog" aria-label="Personalizar disco">
     <div class="sh"><h2>Personalizar disco</h2><button class="x" id="close" aria-label="Cerrar">✕</button></div>
@@ -100,7 +99,7 @@
 </div>
 <audio id="aud"></audio>
 <script>
-let L=[],vTail=false,vMaster=false,lastAt=0,vsnd=false;
+let L=[];
 const $=id=>document.getElementById(id),app=$('app'),lyr=$('lyrics'),aud=$('aud');
 const svgURI=s=>'url("data:image/svg+xml,'+encodeURIComponent(s)+'")';
 const rgb=h=>[1,3,5].map(i=>(parseInt(h.substr(i,2),16)/255).toFixed(3));
@@ -136,8 +135,8 @@ let lines=[],real=false;
 function build(){lyr.innerHTML='';L.forEach(([s,x])=>{const p=document.createElement('p');p.className='line';p.textContent=x;p.onclick=()=>seek(s);lyr.appendChild(p)});lines=[...lyr.children];cur=-1}
 build();
 const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-const dur=()=>vTail&&isFinite(vid.duration)?vid.duration:useAudio&&isFinite(aud.duration)?aud.duration:1;
-function seek(s){t=s;if(vTail)vid.currentTime=s;else if(useAudio)aud.currentTime=s;render(true)}
+const dur=()=>useAudio&&isFinite(aud.duration)?aud.duration:1;
+function seek(s){t=s;if(useAudio)aud.currentTime=s;render(true)}
 function render(force){
   let i=0;const lt=t;
   for(let k=0;k<L.length;k++)if(lt>=L[k][0])i=k;
@@ -145,15 +144,14 @@ function render(force){
     lines.forEach((e,k)=>{e.classList.toggle('on',k===i);e.classList.toggle('past',k<i)});
     const box=lyr.parentElement.clientHeight,el=lines[i];
     if(el)lyr.style.transform=`translateY(${box*.4-el.offsetTop-el.offsetHeight/2}px)`}
-  $('fill').style.width=(t/dur()*100)+'%';$('time').textContent=fmtT(t);arm();capUI(i);
+  $('fill').style.width=(t/dur()*100)+'%';$('time').textContent=fmtT(t);arm();
 }
-function tick(){if(playing&&useAudio){t=vTail?vid.currentTime:aud.currentTime;render()}frameHook();requestAnimationFrame(tick)}
+function tick(){if(playing&&useAudio){t=aud.currentTime;render()}frameHook();requestAnimationFrame(tick)}
 let Q=[],qi=-1,shuffle=false,loop=false,token=0,coverFromTag=false;
 function arm(){$('arm').style.transform=`rotate(${playing?14+Math.min(1,t/dur())*12:0}deg)`}
 function paintPlay(){app.classList.toggle('playing',playing);$('play').textContent=playing?'❚❚':'▶';$('play').setAttribute('aria-label',playing?'Pausar':'Reproducir')}
 function setPlaying(p){playing=p;arm();paintPlay();
   if(!useAudio)return;
-  if(vTail){if(p)vid.play().catch(()=>{});else vid.pause();return}
   if(p){const r=aud.play();if(r&&r.catch)r.catch(e=>{if(e&&e.name==='NotAllowedError'){playing=false;arm();paintPlay()}})}else aud.pause()}
 $('play').onclick=async()=>{
   if(!useAudio){
@@ -169,7 +167,7 @@ function next(auto){
   else if(i>=Q.length){if(auto&&!loop){setPlaying(false);seek(0);return}i=0}
   go(i)
 }
-function prev(){if(!Q.length||(vTail?vid.currentTime:aud.currentTime)>3){seek(0);return}go(qi-1)}
+function prev(){if(!Q.length||aud.currentTime>3){seek(0);return}go(qi-1)}
 $('bar').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();seek((e.clientX-r.left)/r.width*dur())};
 const base=n=>n.replace(/\.[^.]+$/,'');
 let who='';
@@ -291,10 +289,8 @@ const dbClear=s=>tx(s,'readwrite',o=>o.clear()).catch(()=>{});
 
 let TR=[],BY=new Map(),LIB=[],ROOTS=[],PEND=null,AUTO=true,coverURLs=[],coverURL=null,audURL=null,lastSave=0;
 const AUD=/\.(mp3|m4a|flac|wav|ogg|aac|opus)$/i;
-const VID=/\.(mp4|m4v|webm|mov|vcd|dat|mpg|mpeg)$/i;
 const nz=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const nn=s=>nz(s).replace(/^\d+\s+/,'');
-const slim=x=>({key:x.key,src:x.src,root:x.root||null,path:x.path,name:x.name,size:x.size,mtime:x.mtime,title:String(x.title||''),artist:String(x.artist||''),album:String(x.album||''),n:x.n,cover:x.cover||null,h:x.h||null,lrcH:x.lrcH||null,hasLrc:!!x.hasLrc,vidH:x.vidH||null,vidName:x.vidName||'',hasVid:!!x.hasVid});
+const slim=x=>({key:x.key,src:x.src,root:x.root||null,path:x.path,name:x.name,size:x.size,mtime:x.mtime,title:String(x.title||''),artist:String(x.artist||''),album:String(x.album||''),n:x.n,cover:x.cover||null,h:x.h||null,lrcH:x.lrcH||null,hasLrc:!!x.hasLrc});
 /* Guarda cada canción por separado: si una falla, las demás se guardan igual */
 async function saveTracks(){
   const d=await idb(),keys=new Set(TR.map(x=>x.key));let bad=0;
@@ -319,7 +315,7 @@ async function lrcFile(x){
 async function walk(dir,pre,out){
   for await(const [n,h] of dir.entries()){
     if(h.kind==='directory'){if(n[0]!=='.')await walk(h,pre+n+'/',out)}
-    else if(AUD.test(n)||VID.test(n)||/\.lrc$/i.test(n))out.push({h,path:pre+n,name:n});
+    else if(AUD.test(n)||/\.lrc$/i.test(n))out.push({h,path:pre+n,name:n});
   }
 }
 async function ingest(ent,mode,prog,rid){
@@ -328,16 +324,6 @@ async function ingest(ent,mode,prog,rid){
   const lrcs=ent.filter(e=>/\.lrc$/i.test(e.name));
   const dk=p=>p.replace(/[^/]*$/,'').toLowerCase()+'|'+base(p.split('/').pop()).toLowerCase();
   const lm=new Map(lrcs.map(l=>[dk(l.path),l]));
-  const vmap=new Map();
-  ent.filter(e=>VID.test(e.name)).forEach(v=>{for(const k of new Set([nz(base(v.name)),nn(base(v.name))])){if(!k)continue;if(!vmap.has(k))vmap.set(k,[]);vmap.get(k).push(v)}});
-  const dirOf=p=>p.replace(/[^/]*$/,'');
-  const matchVid=(x,e)=>{
-    if(!vmap.size)return null;
-    const ks=[nz(base(e.name)),nn(base(e.name)),nz(x.title),nn(x.title),nz(x.artist+' '+x.title)].filter(Boolean);
-    let best=null;
-    for(const k of ks){const c=vmap.get(k);if(!c)continue;const same=c.find(v=>dirOf(v.path)===dirOf(e.path));if(same)return same;best=best||c[0]}
-    return best;
-  };
   const old=new Map(TR.map(x=>[x.key,x])),out=[];let full=false;
   for(let i=0;i<aus.length;i++){
     const e=aus[i];
@@ -354,9 +340,6 @@ async function ingest(ent,mode,prog,rid){
     }
     if(mode==='fs'){x.root=rid;x.h=e.h;x.lrcH=l?l.h:null;x.hasLrc=!!l}
     else if(l){x.hasLrc=true;await dbSet('blobs','l:'+key,l.file)}
-    const vm=matchVid(x,e);
-    if(mode==='fs'){x.vidH=vm?vm.h:null;x.vidName=vm?vm.name:'';x.hasVid=!!vm}
-    else if(vm&&vm.file&&vm.file.size<=300e6&&(!x.hasVid||x.vidName!==vm.name)){if(await dbSet('blobs','v:'+key,vm.file)){x.vidName=vm.name;x.hasVid=true}}
     out.push(x);
   }
   if(mode==='fs')TR=TR.filter(x=>!(x.src==='fs'&&x.root===rid)).concat(out);
@@ -386,8 +369,8 @@ function buildLib(){
 function setQueue(a){Q=a.slice();if(Q.every(x=>x.key))dbSet('kv','queue',Q.map(x=>x.key))}
 function savePos(at){
   try{const x=Q[qi];if(!x||!x.key)return;
-    if(at===undefined&&!vTail&&(!useAudio||aud.readyState<1))return;
-    localStorage.setItem('disc.pos',JSON.stringify({key:x.key,at:at!==undefined?at:(vTail?vid.currentTime:aud.currentTime)}))}catch(e){}
+    if(at===undefined&&(!useAudio||aud.readyState<1))return;
+    localStorage.setItem('disc.pos',JSON.stringify({key:x.key,at:at!==undefined?at:aud.currentTime}))}catch(e){}
 }
 function savePrefs(){try{localStorage.setItem('disc.opt',JSON.stringify({shuf:shuffle,rep:loop}))}catch(e){}}
 aud.addEventListener('timeupdate',()=>{const n=Date.now();if(n-lastSave>3000){lastSave=n;savePos()}});
@@ -414,7 +397,6 @@ async function go(i,opt={}){
   qi=(i+Q.length)%Q.length;renderQ();
   const my=++token,x=Q[qi];
   paintTrack(x);real=false;L=[];build();render(true);
-  vTail=false;vMaster=false;vid.pause();vid.muted=true;lastAt=opt.at||0;
   let au=null,err=null;
   try{au=await fileOf(x)}catch(e){err=e}
   if(my!==token)return;
@@ -427,10 +409,8 @@ async function go(i,opt={}){
   const u=URL.createObjectURL(au);if(audURL)URL.revokeObjectURL(audURL);audURL=u;
   aud.src=u;aud.playbackRate=SND.speed;useAudio=true;t=0;
   if(opt.at)aud.onloadedmetadata=()=>{aud.onloadedmetadata=null;aud.currentTime=opt.at;t=opt.at;render(true)};
-  aud.muted=!!((x.hasVid||x.vidH)&&vpref&&vsnd);
   setPlaying(opt.play!==false);
   savePos(opt.at||0);
-  loadVideo(x,my);
   const ml=await dbGet('lyrics','m:'+x.key);if(my!==token)return;
   if(ml&&ml.length){setLyrics(ml,'Letra: editada por ti');return}
   const lf=await lrcFile(x);if(my!==token)return;
@@ -527,81 +507,12 @@ $('lforget').onclick=async()=>{
 };
 $('auto').onclick=e=>{AUTO=!AUTO;e.currentTarget.setAttribute('aria-pressed',AUTO);try{localStorage.setItem('disc.auto',AUTO?'1':'0')}catch(err){}};
 
-/* ===== Video vinculado a la canción (archivos de las mismas carpetas, por título) ===== */
-const vid=$('vid');let vurl=null,hasV=false,vErr=false,vpref=false;
-try{vpref=localStorage.getItem('disc.video')==='1'}catch(e){}
-const vOn=()=>hasV&&vpref;
-async function videoFile(x){try{if(x.src==='idb')return x.hasVid?await dbGet('blobs','v:'+x.key):null;return x.vidH?await x.vidH.getFile():null}catch(e){return null}}
-function vUI(){
-  $('vbtn').hidden=!hasV;$('vbtn').setAttribute('aria-pressed',vOn());
-  $('vsnd').hidden=!hasV;$('vsnd').setAttribute('aria-pressed',vsnd);
-  app.classList.toggle('vmode',vOn());
-  if(vOn())vsync(true);else if(!vid.paused)vid.pause();
+async function cleanVideos(){
+  try{if(localStorage.getItem('disc.vclean')==='1')return;
+    const d=await idb();await new Promise(ok=>{const x=d.transaction('blobs','readwrite'),st=x.objectStore('blobs'),kr=st.getAllKeys();
+      kr.onsuccess=()=>kr.result.forEach(k=>{if(String(k).startsWith('v:'))st.delete(k)});x.oncomplete=x.onerror=x.onabort=()=>ok()});
+    localStorage.setItem('disc.vclean','1')}catch(e){}
 }
-function vReset(){
-  hasV=false;vErr=false;vTail=false;vMaster=false;vid.muted=true;vid.pause();vid.removeAttribute('src');vid.load();
-  if(vurl){URL.revokeObjectURL(vurl);vurl=null}
-  $('vmsg').textContent='';$('vcap').textContent='';vUI();
-}
-async function loadVideo(x,my){
-  vReset();
-  if(!(x.hasVid||x.vidH))return;
-  const f=await videoFile(x);if(my!==token)return;if(!f){aud.muted=false;return}
-  hasV=true;vurl=URL.createObjectURL(f);vid.muted=true;vid.src=vurl;
-  vid.onerror=()=>{vErr=true;$('vmsg').textContent=/\.(vcd|dat|mpg|mpeg)$/i.test(x.vidName||f.name)
-    ?'Este navegador no puede reproducir video MPEG-1 (VCD). Conviértelo a .mp4 con convertir-videos.bat y se verá aquí.'
-    :'No pude reproducir este video.';
-    if(vMaster)exitMaster();aud.muted=false};
-  vid.onloadedmetadata=()=>{vErr=false;$('vmsg').textContent='';vsync(true);applyMode()};
-  vUI();
-}
-function vsync(force){
-  if(!vOn()||vErr||!useAudio||vTail)return;
-  const d=aud.currentTime-vid.currentTime;
-  if((force||Math.abs(d)>.4)&&vid.readyState>0){try{vid.currentTime=aud.currentTime}catch(e){}}
-  if(playing&&vid.paused)vid.play().catch(()=>{});
-  else if(!playing&&!vid.paused)vid.pause();
-}
-['timeupdate','play','pause','seeked'].forEach(ev=>aud.addEventListener(ev,()=>vsync(ev==='seeked')));
-$('vbtn').onclick=()=>{vpref=!vpref;try{localStorage.setItem('disc.video',vpref?'1':'0')}catch(e){}
-  if(!vpref&&vTail&&!vMaster){vTail=false;vid.muted=true;vid.pause();vUI();next(true);return}
-  vUI();applyMode()};
-vid.onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(vid.requestFullscreen)vid.requestFullscreen().catch(()=>{})};
-/* Si el video dura más que la canción, al terminar el audio el video sigue solo (con su propio sonido) hasta el final */
-function startTail(){
-  if(!vOn()||vErr||vTail||!isFinite(vid.duration)||!isFinite(aud.duration))return false;
-  if(vid.duration-aud.duration<2||vid.currentTime>=vid.duration-.5)return false;
-  vTail=true;vid.muted=false;
-  const r=vid.play();
-  if(r&&r.catch)r.catch(()=>{if(vTail){vTail=false;vid.muted=true;next(true)}});
-  return true;
-}
-vid.onended=()=>{if(vTail){vTail=false;vid.muted=true;next(true)}};
-/* Opción: usar el sonido del video en vez del de la canción (el video manda: tiempo, letra, barra y fin de pista) */
-try{vsnd=localStorage.getItem('disc.vsnd')==='1'}catch(e){}
-function enterMaster(){
-  const at=aud.currentTime||lastAt;
-  vMaster=true;vTail=true;aud.pause();aud.muted=true;vid.muted=false;
-  try{vid.currentTime=at}catch(e){}
-  if(playing)vid.play().catch(()=>{});
-  render(true);
-}
-function exitMaster(){
-  const at=vid.currentTime;
-  vMaster=false;vTail=false;vid.muted=true;aud.muted=false;
-  try{if(isFinite(aud.duration))aud.currentTime=Math.min(at,aud.duration-.1)}catch(e){}
-  if(playing)aud.play().catch(()=>{});
-  vsync(true);render(true);
-}
-function applyMode(){
-  const want=vOn()&&vsnd&&!vErr&&vid.readyState>0;
-  if(want&&!vMaster)enterMaster();else if(!want&&vMaster)exitMaster();
-  if(!want&&!vMaster&&!(vOn()&&vsnd))aud.muted=false;
-}
-$('vsnd').onclick=()=>{vsnd=!vsnd;try{localStorage.setItem('disc.vsnd',vsnd?'1':'0')}catch(e){}vUI();applyMode()};
-vid.addEventListener('timeupdate',()=>{if(vTail){const n=Date.now();if(n-lastSave>3000){lastSave=n;savePos()}}});
-function capUI(i){if(!vOn())return;const c=L[i]&&t>=L[i][0]?L[i][1]:'';if($('vcap').textContent!==c)$('vcap').textContent=c}
-
 /* ===== Arranque: recupera biblioteca, carpetas, cola y posición ===== */
 function netUI(){$('net').hidden=navigator.onLine}
 addEventListener('online',netUI);addEventListener('offline',netUI);netUI();
@@ -610,7 +521,7 @@ async function boot(){
   try{AUTO=localStorage.getItem('disc.auto')!=='0'}catch(e){}
   $('auto').setAttribute('aria-pressed',AUTO);
   try{const p=JSON.parse(localStorage.getItem('disc.opt'));if(p){shuffle=!!p.shuf;loop=!!p.rep;$('shuf').setAttribute('aria-pressed',shuffle);$('rep').setAttribute('aria-pressed',loop)}}catch(e){}
-  TR=await dbAll('tracks');await loadUser();applySnd();updSleep();
+  TR=await dbAll('tracks');await loadUser();cleanVideos();applySnd();updSleep();
   let rs=(await dbGet('kv','roots'))||[];
   if(!rs.length){const lg=await dbGet('kv','root');if(lg&&lg.kind){rs=[{id:'r0',name:lg.name,h:lg}]}}   /* versión anterior: una sola carpeta */
   ROOTS=window.showDirectoryPicker?rs:[];
@@ -633,7 +544,7 @@ async function boot(){
   if(cur&&AUTO&&(cur.src!=='fs'||granted.has(cur.root)))go(qi,{play:true,at:PEND?PEND.at:0});
   rescanAll();
 }
-aud.onended=()=>{if(startTail())return;next(true)};
+aud.onended=()=>next(true);
 $('prev').onclick=prev;$('next').onclick=()=>next(false);
 $('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.setAttribute('aria-pressed',shuffle);savePrefs()};
 $('rep').onclick=e=>{loop=!loop;e.currentTarget.setAttribute('aria-pressed',loop);savePrefs()};
@@ -901,7 +812,7 @@ function applySnd(){
     if(SND.norm){c.threshold.value=-32;c.knee.value=24;c.ratio.value=8;c.attack.value=.01;c.release.value=.3;EQ.mkg.gain.value=2.2}
     else{c.threshold.value=0;c.knee.value=0;c.ratio.value=1;EQ.mkg.gain.value=1}
   }
-  aud.defaultPlaybackRate=SND.speed;aud.playbackRate=SND.speed;vid.playbackRate=SND.speed;
+  aud.defaultPlaybackRate=SND.speed;aud.playbackRate=SND.speed;
 }
 function setS(o){$('ssheet').classList.toggle('open',o);if(o){setSheet(false);setQ(false);setP(false)}}
 $('sopen').onclick=()=>setS(!$('ssheet').classList.contains('open'));
@@ -919,13 +830,13 @@ document.querySelectorAll('[data-sl]').forEach(b=>b.onclick=()=>setSleep(+b.data
 if(IOS)$('sndnote').textContent='En iPhone/iPad el sistema no permite ecualizador ni visualizador; velocidad, temporizador y el resto sí funcionan.';
 function frameHook(){
   const now=Date.now();
-  if(analyser&&SND.vis&&playing&&!vTail&&!document.hidden){
+  if(analyser&&SND.vis&&playing&&!document.hidden){
     analyser.getByteFrequencyData(fbuf);let s=0;for(let i=1;i<8;i++)s+=fbuf[i];
     beat+=(Math.max(0,(s/7/255-.3))/.7-beat)*.4;
   }else beat*=.88;
   stageEl.style.setProperty('--beat',beat<.005?0:beat.toFixed(3));
   let v=1;
-  if(SND.fade&&playing&&useAudio&&!vTail&&isFinite(aud.duration)&&aud.duration>8){const rem=aud.duration-aud.currentTime;v=Math.min(1,Math.max(.04,aud.currentTime/3),Math.max(0,rem/3))}
+  if(SND.fade&&playing&&useAudio&&isFinite(aud.duration)&&aud.duration>8){const rem=aud.duration-aud.currentTime;v=Math.min(1,Math.max(.04,aud.currentTime/3),Math.max(0,rem/3))}
   if(sleepEnd){
     const r=sleepEnd-now;
     if(r<=0){sleepEnd=0;sleepMin=0;sleepMul=1;setPlaying(false);updSleep()}
@@ -972,7 +883,7 @@ $('edsync').onclick=()=>{
   seek(0);if(!playing)setPlaying(true);
 };
 function syMark(){
-  if(!sy)return;sy.t[sy.i]=vTail?vid.currentTime:aud.currentTime;sy.i++;
+  if(!sy)return;sy.t[sy.i]=aud.currentTime;sy.i++;
   if(sy.i>=sy.lines.length)syEnd();else drawSy();
 }
 function syEnd(){
@@ -987,7 +898,7 @@ addEventListener('keydown',e=>{
   const tg=e.target;
   if(tg&&(tg.tagName==='TEXTAREA'||tg.isContentEditable||(tg.tagName==='INPUT'&&tg.type!=='range'&&tg.type!=='checkbox')))return;
   if(e.ctrlKey||e.metaKey||e.altKey)return;
-  const k=e.key,btn=tg&&tg.tagName==='BUTTON',pos=()=>vTail?vid.currentTime:aud.currentTime;
+  const k=e.key,btn=tg&&tg.tagName==='BUTTON',pos=()=>aud.currentTime;
   if(sy&&k==='Enter'&&!btn){e.preventDefault();syMark();return}
   if(k===' '&&!btn){e.preventDefault();$('play').click()}
   else if(k==='ArrowRight'&&tg.type!=='range'){e.preventDefault();seek(Math.min(dur(),pos()+5))}
@@ -1001,8 +912,8 @@ addEventListener('keydown',e=>{
 });
 try{const m=navigator.mediaSession;
   m.setActionHandler('seekto',d=>{if(d.seekTime!=null)seek(d.seekTime)});
-  m.setActionHandler('seekbackward',d=>seek(Math.max(0,(vTail?vid.currentTime:aud.currentTime)-(d.seekOffset||10))));
-  m.setActionHandler('seekforward',d=>seek(Math.min(dur(),(vTail?vid.currentTime:aud.currentTime)+(d.seekOffset||10))))}catch(e){}
+  m.setActionHandler('seekbackward',d=>seek(Math.max(0,(aud.currentTime)-(d.seekOffset||10))));
+  m.setActionHandler('seekforward',d=>seek(Math.min(dur(),(aud.currentTime)+(d.seekOffset||10))))}catch(e){}
 
 renderD();
 renderQ();
