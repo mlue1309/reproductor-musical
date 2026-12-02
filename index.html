@@ -59,7 +59,8 @@
     <div id="qlist"></div>
   </div>
   <div class="lib" id="lib" role="dialog" aria-label="Álbumes">
-    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lforget">Olvidar música</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="ladd">Añadir carpeta</button><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lforget">Olvidar música</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="roots" id="roots"></div>
     <div class="lgrid" id="lgrid"></div>
   </div>
 </div>
@@ -153,12 +154,24 @@ const dbSet=(s,k,v)=>tx(s,'readwrite',o=>o.put(v,k)).then(()=>true).catch(()=>fa
 const dbAll=s=>tx(s,'readonly',o=>o.getAll()).catch(()=>[]);
 const dbClear=s=>tx(s,'readwrite',o=>o.clear()).catch(()=>{});
 
-let TR=[],BY=new Map(),LIB=[],ROOT=null,PEND=null,AUTO=true,coverURLs=[],coverURL=null,audURL=null,lastSave=0;
+let TR=[],BY=new Map(),LIB=[],ROOTS=[],PEND=null,AUTO=true,coverURLs=[],coverURL=null,audURL=null,lastSave=0;
 const AUD=/\.(mp3|m4a|flac|wav|ogg|aac|opus)$/i;
-const slim=x=>({key:x.key,src:x.src,path:x.path,name:x.name,size:x.size,mtime:x.mtime,title:x.title,artist:x.artist,album:x.album,n:x.n,cover:x.cover,h:x.h,lrcH:x.lrcH,hasLrc:x.hasLrc});
+const slim=x=>({key:x.key,src:x.src,root:x.root||null,path:x.path,name:x.name,size:x.size,mtime:x.mtime,title:String(x.title||''),artist:String(x.artist||''),album:String(x.album||''),n:x.n,cover:x.cover||null,h:x.h||null,lrcH:x.lrcH||null,hasLrc:!!x.hasLrc});
+/* Guarda cada canción por separado: si una falla, las demás se guardan igual */
 async function saveTracks(){
-  const d=await idb();
-  return new Promise(ok=>{try{const x=d.transaction('tracks','readwrite'),s=x.objectStore('tracks');s.clear();TR.forEach(y=>s.put(slim(y),y.key));x.oncomplete=x.onerror=x.onabort=()=>ok()}catch(e){ok()}});
+  const d=await idb(),keys=new Set(TR.map(x=>x.key));let bad=0;
+  return new Promise(ok=>{try{
+    const x=d.transaction('tracks','readwrite'),s=x.objectStore('tracks');
+    TR.forEach(y=>{try{s.put(slim(y),y.key)}catch(e){bad++;try{s.put({...slim(y),h:null,lrcH:null,hasLrc:false},y.key)}catch(e2){}}});
+    const kr=s.getAllKeys();kr.onsuccess=()=>kr.result.forEach(k=>{if(!keys.has(k))s.delete(k)});
+    x.oncomplete=()=>ok(bad);x.onerror=x.onabort=()=>ok(-1);
+  }catch(e){ok(-1)}});
+}
+/* Carpetas guardadas (puedes tener varias) */
+const saveRoots=()=>dbSet('kv','roots',ROOTS.map(r=>({id:r.id,name:r.name,h:r.h})));
+const rootOf=x=>ROOTS.find(r=>r.id===x.root);
+async function perm(r,ask){
+  try{const o={mode:'read'};let p=await r.h.queryPermission(o);if(p!=='granted'&&ask)p=await r.h.requestPermission(o);return p==='granted'}catch(e){return false}
 }
 /* 'fs' = carpeta con permiso (lee los archivos donde están); 'idb' = copia guardada dentro de la app */
 async function fileOf(x){if(x.f)return x.f;if(x.src==='idb')return dbGet('blobs','a:'+x.key);return x.h.getFile()}
@@ -171,7 +184,7 @@ async function walk(dir,pre,out){
     else if(AUD.test(n)||/\.lrc$/i.test(n))out.push({h,path:pre+n,name:n});
   }
 }
-async function ingest(ent,mode,prog){
+async function ingest(ent,mode,prog,rid){
   const aus=ent.filter(e=>AUD.test(e.name)||(e.file&&e.file.type.startsWith('audio/')));
   if(!aus.length)return [];
   const lrcs=ent.filter(e=>/\.lrc$/i.test(e.name));
@@ -182,23 +195,24 @@ async function ingest(ent,mode,prog){
     const e=aus[i];
     if(prog)prog((mode==='fs'?'Leyendo ':'Guardando ')+(i+1)+' de '+aus.length);
     let file;try{file=e.file||await e.h.getFile()}catch(err){continue}
-    const key=mode==='fs'?'d:'+e.path:'i:'+e.path+'|'+file.size;
+    const key=mode==='fs'?(rid==='r0'?'d:':'d:'+rid+':')+e.path:'i:'+e.path+'|'+file.size;
     const l=lm.get(dk(e.path))||(aus.length===1&&lrcs.length===1?lrcs[0]:null);
     let x=old.get(key);
     const fresh=!x||x.size!==file.size||x.mtime!==file.lastModified;
     if(fresh){
       const tg=await tags(file);
-      x={key,src:mode,path:e.path,name:e.name,size:file.size,mtime:file.lastModified,title:tg.title||'',artist:tg.artist||'',album:tg.album||'',n:parseInt(tg.track)||999,cover:tg.picture?new Blob([new Uint8Array(tg.picture.data)],{type:tg.picture.format}):null};
+      x={key,src:mode,root:mode==='fs'?rid:null,path:e.path,name:e.name,size:file.size,mtime:file.lastModified,title:tg.title||'',artist:tg.artist||'',album:tg.album||'',n:parseInt(tg.track)||999,cover:tg.picture?new Blob([new Uint8Array(tg.picture.data)],{type:tg.picture.format}):null};
       if(mode==='idb'&&!(await dbSet('blobs','a:'+key,file))){full=true;continue}
     }
-    if(mode==='fs'){x.h=e.h;x.lrcH=l?l.h:null;x.hasLrc=!!l}
+    if(mode==='fs'){x.root=rid;x.h=e.h;x.lrcH=l?l.h:null;x.hasLrc=!!l}
     else if(l){x.hasLrc=true;await dbSet('blobs','l:'+key,l.file)}
     out.push(x);
   }
-  if(mode==='fs')TR=TR.filter(x=>x.src!=='fs').concat(out);
+  if(mode==='fs')TR=TR.filter(x=>!(x.src==='fs'&&x.root===rid)).concat(out);
   else{const ks=new Set(out.map(x=>x.key));TR=TR.filter(x=>!ks.has(x.key)).concat(out)}
-  await saveTracks();buildLib();renderLib();
-  if(full&&prog)prog('Sin espacio: algunas canciones no se guardaron');
+  const bad=await saveTracks();buildLib();renderLib();
+  if(bad<0&&prog)prog('⚠ No pude guardar la biblioteca en este navegador');
+  else if(full&&prog)prog('⚠ Sin espacio: algunas canciones no se guardaron');
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   return out;
 }
@@ -253,10 +267,10 @@ async function go(i,opt={}){
   if(my!==token)return;
   if(!au){
     PEND={at:opt.at||0,play:opt.play!==false};
-    if(err&&err.name==='NotAllowedError'&&ROOT){showBanner();return}
+    if(err&&err.name==='NotAllowedError'&&ROOTS.length){showBanner();return}
     status('No encontré el archivo (¿lo moviste de lugar?)');return;
   }
-  PEND=null;hideBanner();
+  PEND=null;
   const u=URL.createObjectURL(au);if(audURL)URL.revokeObjectURL(audURL);audURL=u;
   aud.src=u;useAudio=true;t=0;
   if(opt.at)aud.onloadedmetadata=()=>{aud.onloadedmetadata=null;aud.currentTime=opt.at;t=opt.at;render(true)};
@@ -285,32 +299,61 @@ async function load(files){
 $('file').onchange=e=>{const f=[...e.target.files];e.target.value='';load(f)};
 $('dir').onchange=async e=>{
   const ent=[...e.target.files].map(f=>({path:f.webkitRelativePath||f.name,name:f.name,file:f}));e.target.value='';
-  setLib(true);$('lgrid').innerHTML='';await ingest(ent,'idb',prog);
+  setLib(true);await ingest(ent,'idb',prog);
 };
 $('dir').addEventListener('click',e=>{if(window.showDirectoryPicker){e.preventDefault();pickDir()}});
 async function pickDir(){
   let h;try{h=await showDirectoryPicker({id:'disco-musica',mode:'read'})}catch(e){return}
-  ROOT=h;await dbSet('kv','root',h);hideBanner();
-  setLib(true);$('lgrid').innerHTML='';$('lstat').textContent='Buscando archivos…';
-  const ent=[];await walk(h,'',ent);
-  if(!(await ingest(ent,'fs',prog)).length)$('lstat').textContent='No encontré canciones en esa carpeta';
+  let r=null;
+  for(const x of ROOTS){try{if(await x.h.isSameEntry(h)){r=x;break}}catch(e){}}
+  if(r)r.h=h;else{r={id:ROOTS.length?'r'+Date.now().toString(36):'r0',name:h.name,h};ROOTS.push(r)}
+  await saveRoots();hideBanner();renderRoots();
+  setLib(true);$('lstat').textContent='Buscando archivos…';
+  await scanRoot(r,true);
 }
-async function rescan(){try{const ent=[];await walk(ROOT,'',ent);await ingest(ent,'fs',m=>{$('lstat').textContent=m})}catch(e){}}
-async function access(){
-  if(!ROOT||!Q[qi]||Q[qi].src!=='fs')return true;
-  try{if(await ROOT.queryPermission({mode:'read'})==='granted')return true;return(await ROOT.requestPermission({mode:'read'}))==='granted'}catch(e){return false}
+async function scanRoot(r,loud){
+  try{
+    const ent=[];await walk(r.h,'',ent);
+    const n=(await ingest(ent,'fs',loud?prog:m=>{$('lstat').textContent=m},r.id)).length;
+    if(!n&&loud)$('lstat').textContent='No encontré canciones en esa carpeta';
+  }catch(e){}
 }
+async function rescanAll(){for(const r of ROOTS){if(await perm(r,false))await scanRoot(r,false)}}
+function renderRoots(){
+  const g=$('roots');g.innerHTML='';
+  ROOTS.forEach(r=>{
+    const w=document.createElement('span');w.className='dchip';
+    const a=document.createElement('button');a.className='pill';a.textContent='📁 '+r.name;a.title='Volver a leer esta carpeta';
+    a.onclick=async()=>{if(await perm(r,true))scanRoot(r,true)};
+    const x=document.createElement('button');x.className='pill';x.textContent='✕';x.setAttribute('aria-label','Quitar '+r.name);
+    x.onclick=async()=>{
+      if(!confirm('¿Quitar “'+r.name+'” de Disco? Tus archivos no se borran.'))return;
+      ROOTS=ROOTS.filter(z=>z!==r);TR=TR.filter(z=>!(z.src==='fs'&&z.root===r.id));
+      await saveRoots();await saveTracks();buildLib();renderLib();renderRoots();
+    };
+    w.append(a,x);g.appendChild(w);
+  });
+}
+/* pide permiso de las carpetas que necesitan estas canciones */
+async function needRoots(list){
+  const ids=[...new Set(list.filter(x=>x.src==='fs').map(x=>x.root))];
+  for(const id of ids){const r=ROOTS.find(z=>z.id===id);if(r&&!(await perm(r,true)))return false}
+  return true;
+}
+async function access(){const x=Q[qi];return x?needRoots([x]):true}
 function showBanner(){$('banner').hidden=false}
 function hideBanner(){$('banner').hidden=true}
 $('bgo').onclick=async()=>{
-  if(ROOT){try{if((await ROOT.requestPermission({mode:'read'}))!=='granted')return}catch(e){return}}
+  let any=!ROOTS.length;
+  for(const r of ROOTS){if(await perm(r,true))any=true}
+  if(!any)return;
   hideBanner();
   if(Q.length&&!useAudio)go(qi,{play:true,at:PEND?PEND.at:0});
-  if(ROOT)rescan();
+  rescanAll();
 };
 
 /* ===== Biblioteca ===== */
-function setLib(o){$('lib').classList.toggle('open',o);if(o){setSheet(false);setQ(false)}}
+function setLib(o){$('lib').classList.toggle('open',o);if(o){setSheet(false);setQ(false);renderRoots()}}
 function renderLib(){
   const g=$('lgrid');g.innerHTML='';
   if(!LIB.length){g.textContent='Carga una carpeta de música para ver tus álbumes.';return}
@@ -319,14 +362,15 @@ function renderLib(){
     if(a.cover)b.querySelector('.adc').style.backgroundImage=a.cover;else b.querySelector('.adc').style.background=S.c3;
     b.querySelector('b').textContent=a.name;
     b.querySelector('small').textContent=(a.artist?a.artist+' · ':'')+a.tracks.length+' canciones';
-    b.onclick=async()=>{if(a.tracks[0].src==='fs'&&ROOT&&!(await access()))return;setQueue(a.tracks);setLib(false);go(0)};
+    b.onclick=async()=>{if(!(await needRoots(a.tracks)))return;setQueue(a.tracks);setLib(false);go(0)};
     g.appendChild(b)});
 }
+$('ladd').onclick=()=>{if(window.showDirectoryPicker)pickDir();else $('dir').click()};
 $('libopen').onclick=()=>{renderLib();setLib(true)};
 $('lclose').onclick=()=>setLib(false);
 $('lshuf').onclick=async()=>{
   if(!TR.length)return;
-  if(TR.some(x=>x.src==='fs')&&ROOT){try{if((await ROOT.requestPermission({mode:'read'}))!=='granted')return}catch(e){return}}
+  if(!(await needRoots(TR)))return;
   setQueue(LIB.flatMap(a=>a.tracks));shuffle=true;savePrefs();$('shuf').setAttribute('aria-pressed',true);setLib(false);go(Math.floor(Math.random()*Q.length));
 };
 $('lforget').onclick=async()=>{
@@ -337,13 +381,18 @@ $('lforget').onclick=async()=>{
 };
 $('auto').onclick=e=>{AUTO=!AUTO;e.currentTarget.setAttribute('aria-pressed',AUTO);try{localStorage.setItem('disc.auto',AUTO?'1':'0')}catch(err){}};
 
-/* ===== Arranque: recupera biblioteca, cola y posición ===== */
+/* ===== Arranque: recupera biblioteca, carpetas, cola y posición ===== */
 async function boot(){
   try{AUTO=localStorage.getItem('disc.auto')!=='0'}catch(e){}
   $('auto').setAttribute('aria-pressed',AUTO);
   try{const p=JSON.parse(localStorage.getItem('disc.opt'));if(p){shuffle=!!p.shuf;loop=!!p.rep;$('shuf').setAttribute('aria-pressed',shuffle);$('rep').setAttribute('aria-pressed',loop)}}catch(e){}
-  TR=await dbAll('tracks');buildLib();renderLib();
-  try{const r=await dbGet('kv','root');if(r&&window.showDirectoryPicker)ROOT=r}catch(e){}
+  TR=await dbAll('tracks');
+  let rs=(await dbGet('kv','roots'))||[];
+  if(!rs.length){const lg=await dbGet('kv','root');if(lg&&lg.kind){rs=[{id:'r0',name:lg.name,h:lg}]}}   /* versión anterior: una sola carpeta */
+  ROOTS=window.showDirectoryPicker?rs:[];
+  if(rs.length&&!(await dbGet('kv','roots')))await saveRoots();
+  TR.forEach(x=>{if(x.src==='fs'&&!x.root)x.root='r0'});
+  buildLib();renderLib();renderRoots();
   if(!TR.length){status('Carga tu música una sola vez y quedará guardada');return}
   const ks=await dbGet('kv','queue');
   if(ks&&ks.length){
@@ -353,11 +402,12 @@ async function boot(){
       Q=q;qi=Math.max(0,q.findIndex(x=>x.key===pos.key));PEND={at:pos.at||0,play:AUTO};renderQ();paintTrack(Q[qi]);
     }
   }
-  let ok=true;
-  if(ROOT){try{ok=(await ROOT.queryPermission({mode:'read'}))==='granted'}catch(e){ok=false}}
-  if(!ok){showBanner();return}
-  if(Q.length&&AUTO)go(qi,{play:true,at:PEND?PEND.at:0});
-  if(ROOT)rescan();
+  let all=true;const granted=new Set();
+  for(const r of ROOTS){if(await perm(r,false))granted.add(r.id);else all=false}
+  if(!all)showBanner();
+  const cur=Q[qi];
+  if(cur&&AUTO&&(cur.src!=='fs'||granted.has(cur.root)))go(qi,{play:true,at:PEND?PEND.at:0});
+  rescanAll();
 }
 aud.onended=()=>next(true);
 $('prev').onclick=prev;$('next').onclick=()=>next(false);
