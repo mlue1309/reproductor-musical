@@ -53,7 +53,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-of
 .dchip{display:inline-flex;gap:.2rem}
 .lib{position:fixed;inset:0;z-index:8;background:var(--sheet);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);padding:calc(1.2rem + env(safe-area-inset-top,0px)) 1.4rem 1.4rem;overflow:auto;display:none}
 .lib.open{display:block}
-.lib .sh{gap:.8rem}.lib .sh h2{flex:1}.lstat{font-size:.85rem;opacity:.65}
+.lib .sh{gap:.8rem;flex-wrap:wrap}.lib .sh h2{flex:1}.lstat{font-size:.85rem;opacity:.65}
 .lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:1.2rem}
 .alb{background:none;border-radius:14px;padding:.4rem;text-align:left;display:block;min-width:0}
 .alb b{display:block;margin-top:.5rem;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -78,3 +78,7 @@ input[type=color]{width:38px;height:38px;border:0;padding:0;background:none;bord
   .left{gap:.7rem}.meta h1{font-size:1.2rem}.line{font-size:1.5rem}
 }
 @media (prefers-reduced-motion:reduce){.disc{animation-duration:12s}.lyrics,.line{transition:none}}
+
+.banner{display:flex;gap:.6rem;align-items:center;justify-content:center;flex-wrap:wrap;background:var(--panel);border-radius:16px;padding:.6rem .9rem;font-size:.85rem;text-align:center;max-width:440px}
+.banner[hidden]{display:none}
+.banner .pill{background:var(--ink);color:var(--bg)}
