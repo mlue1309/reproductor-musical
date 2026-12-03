@@ -80,6 +80,11 @@ async function start(body){
   try{await api('/me/player/play?device_id='+dev,{method:'PUT',body:JSON.stringify(body)});mode='spotify';useAudio=true}
   catch(e){msg('No pude reproducir: '+e.message)}
 }
+function playLikedAt(i){
+  const ini=Math.max(0,i-100);
+  const chunk=Q.slice(ini,ini+500).map(x=>x.uri);
+  start({uris:chunk,offset:{position:i-ini}});
+}
 async function loadLib(){
   const out=[];let err=[];
   try{
@@ -102,14 +107,15 @@ async function playEntry(a){
   try{
     let items=[];
     if(a.sp.type==='liked'){
+      status('Cargando Tus me gusta…');
       let u='/me/tracks?limit=50';
-      for(let i=0;i<4&&u;i++){
+      while(u){
         const j=await api(u);
         j.items.forEach(x=>{if(x.track&&x.track.uri)items.push({uri:x.track.uri,title:x.track.name})});
         u=j.next?j.next.replace('https://api.spotify.com/v1',''):null;
       }
       Q=items;ctx='liked';qi=0;renderQ();
-      start({uris:Q.map(x=>x.uri)});
+      playLikedAt(0);
       return;
     }
     if(a.sp.type==='album'){const j=await api('/albums/'+a.sp.id);items=j.tracks.items.map(x=>({uri:x.uri,title:x.name}))}
@@ -137,7 +143,7 @@ return{
   pos,seek:s=>player&&player.seek(s*1000),toggle:p=>player&&(p?player.resume():player.pause()),
   next:()=>player&&player.nextTrack(),prev:()=>{if(pos()>3)player&&player.seek(0);else player&&player.previousTrack()},
   stop:()=>{player&&player.pause()},get dur(){return st.dur},
-  playIndex:i=>ctx==='liked'?start({uris:Q.map(x=>x.uri),offset:{position:i}}):start({context_uri:ctx,offset:{uri:Q[i].uri}}),
+  playIndex:i=>ctx==='liked'?playLikedAt(i):start({context_uri:ctx,offset:{uri:Q[i].uri}}),
   playEntry,
   shuffle:b=>flag('/me/player/shuffle?state=',b),repeat:b=>flag('/me/player/repeat?state=',b?'context':'off')
 };
