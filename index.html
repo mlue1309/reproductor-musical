@@ -209,7 +209,7 @@ function renderLib(){
     if(a.cover)b.querySelector('.adc').style.backgroundImage=a.cover;else b.querySelector('.adc').style.background=S.c3;
     b.querySelector('b').textContent=a.name;
     b.querySelector('small').textContent=a.sp?a.sub:(a.artist?a.artist+' · ':'')+a.tracks.length+' canciones';
-    b.onclick=()=>{if(a.sp){setLib(false);SP.playEntry(a);return}Q=a.tracks.map(x=>({f:x.f,lrc:x.lrc,title:x.title}));qi=-1;renderQ();setLib(false);setQ(true)};
+    b.onclick=()=>{if(a.sp){setLib(false);SP.playEntry(a);return}Q=a.tracks.map(x=>({f:x.f,lrc:x.lrc,title:x.title}));setLib(false);go(0)};
     g.appendChild(b)});
 }
 $('dir').onchange=e=>scan(e.target.files);

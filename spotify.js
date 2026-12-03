@@ -1,21 +1,16 @@
-/* Spotify: login directo (PKCE, sin secreto) + Web Playback SDK. Requiere Premium. */
+/* Spotify: login (PKCE, sin secreto) + Web Playback SDK. Requiere Premium. */
 const SP=(()=>{
-const CLIENT_ID='fd257b59836f4c42a29995e2c78408ba';
 const SC='streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-library-read playlist-read-private';
-const K={tok:'sp.token',ver:'sp.verifier'};
+const K={id:'sp.client',tok:'sp.token',ver:'sp.verifier'};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
-const redirect=()=>{
-  let u=location.origin+location.pathname;
-  if(u.endsWith('index.html'))u=u.slice(0,-10);
-  return u.endsWith('/')?u:u+'/';
-};
+const redirect=()=>location.origin+location.pathname;
 let player=null,dev=null,tk=null,ctx=null,trackUri=null,seq=0,st={pos:0,stamp:0,dur:0,paused:true};
 const AB='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>AB[x%62]).join('');
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-function msg(m,quiet){if($('spmsg'))$('spmsg').textContent=m;if(!quiet)status(m)}
+function msg(m,quiet){$('spmsg').textContent=m;if(!quiet)status(m)}
 function save(j,old){tk={access:j.access_token,refresh:j.refresh_token||(old&&old.refresh),exp:Date.now()+j.expires_in*1000};ls.set(K.tok,JSON.stringify(tk))}
-async function tokenReq(p){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CLIENT_ID,...p})});const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error);return j}
+async function tokenReq(p){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls.get(K.id),...p})});const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error);return j}
 async function getToken(){
   if(!tk){try{tk=JSON.parse(ls.get(K.tok))}catch(e){}}
   if(!tk)return null;
@@ -31,14 +26,15 @@ async function api(path,opt={}){
   return j;
 }
 async function login(){
-  const v=rnd(64);ls.set(K.ver,v);
+  const id=$('spid').value.trim();if(!id){msg('Pega primero tu Client ID',true);return}
+  ls.set(K.id,id);const v=rnd(64);ls.set(K.ver,v);
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
-  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:redirect(),code_challenge_method:'S256',code_challenge:ch,scope:SC});
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:redirect(),code_challenge_method:'S256',code_challenge:ch,scope:SC});
 }
 function logout(){
   ls.del(K.tok);tk=null;if(player){player.disconnect();player=null}dev=null;
   if(mode==='spotify'){mode='local';useAudio=false;setUI(false)}
-  LIB=LIB.filter(a=>!a.sp);renderLib();$('spbtn').setAttribute('aria-pressed',false);msg('Sesión cerrada',true);open(false);
+  LIB=LIB.filter(a=>!a.sp);renderLib();$('spbtn').setAttribute('aria-pressed',false);msg('Sesión cerrada',true);
 }
 function initPlayer(){
   if(player)return;
@@ -80,20 +76,8 @@ async function start(body){
   try{await api('/me/player/play?device_id='+dev,{method:'PUT',body:JSON.stringify(body)});mode='spotify';useAudio=true}
   catch(e){msg('No pude reproducir: '+e.message)}
 }
-function playLikedAt(i){
-  const ini=Math.max(0,i-100);
-  const chunk=Q.slice(ini,ini+500).map(x=>x.uri);
-  start({uris:chunk,offset:{position:i-ini}});
-}
 async function loadLib(){
   const out=[];let err=[];
-  try{
-    const lk=await api('/me/tracks?limit=1');
-    if(lk&&lk.total>0){
-      const img=lk.items[0]&&lk.items[0].track&&lk.items[0].track.album.images[0];
-      out.push({name:'Tus me gusta',artist:'',sub:'Spotify · '+lk.total+' canciones',cover:img?`url("${img.url}")`:null,tracks:[],sp:{type:'liked',id:'liked',uri:'liked'}});
-    }
-  }catch(e){err.push('me gusta')}
   try{let u='/me/albums?limit=50';for(let i=0;i<4&&u;i++){const j=await api(u);
     j.items.forEach(x=>{const a=x.album;out.push({name:a.name,artist:a.artists.map(z=>z.name).join(', '),sub:'Spotify · '+a.artists[0].name,cover:a.images[0]?`url("${a.images[0].url}")`:null,tracks:[],sp:{type:'album',id:a.id,uri:a.uri}})});
     u=j.next?j.next.replace('https://api.spotify.com/v1',''):null}}catch(e){err.push('álbumes')}
@@ -105,33 +89,20 @@ async function loadLib(){
 }
 async function playEntry(a){
   try{
-    let items=[];
-    if(a.sp.type==='liked'){
-      status('Cargando Tus me gusta…');
-      let u='/me/tracks?limit=50';
-      while(u){
-        const j=await api(u);
-        j.items.forEach(x=>{if(x.track&&x.track.uri)items.push({uri:x.track.uri,title:x.track.name})});
-        u=j.next?j.next.replace('https://api.spotify.com/v1',''):null;
-      }
-      status('');
-      Q=items;ctx='liked';qi=-1;renderQ();setQ(true);
-      return;
-    }
+    let items;
     if(a.sp.type==='album'){const j=await api('/albums/'+a.sp.id);items=j.tracks.items.map(x=>({uri:x.uri,title:x.name}))}
     else{const j=await api('/playlists/'+a.sp.id+'/items?limit=100');items=j.items.map(x=>{const y=x.item||x.track;return y&&y.uri?{uri:y.uri,title:y.name}:null}).filter(Boolean)}
-    Q=items;ctx=a.sp.uri;qi=-1;renderQ();setQ(true);
+    Q=items;ctx=a.sp.uri;qi=0;renderQ();start({context_uri:a.sp.uri});
   }catch(e){msg('No pude abrir "'+a.name+'": '+e.message)}
 }
 const flag=(p,v)=>dev&&api(p+v+'&device_id='+dev,{method:'PUT'}).catch(()=>{});
-function open(o){if(!$('spsheet'))return;$('spsheet').classList.toggle('open',o);if(o){setSheet(false);setQ(false);setLib(false);$('spsheet').classList.add('open')}}
-$('spbtn').onclick=()=>{if(!ls.get(K.tok))login();else open(!$('spsheet').classList.contains('open'))};
-if($('spclose'))$('spclose').onclick=()=>open(false);
-if($('spgo'))$('spgo').onclick=login;
-if($('spout'))$('spout').onclick=logout;
+function open(o){$('spsheet').classList.toggle('open',o);if(o){setSheet(false);setQ(false);setLib(false);$('spsheet').classList.add('open')}}
+$('spbtn').onclick=()=>open(!$('spsheet').classList.contains('open'));
+$('spclose').onclick=()=>open(false);
+$('spgo').onclick=login;$('spout').onclick=logout;
 addEventListener('keydown',e=>{if(e.key==='Escape')open(false)});
 (async()=>{
-  if($('spred'))$('spred').textContent=redirect();
+  $('spid').value=ls.get(K.id)||'';$('spred').textContent=redirect();
   const q=new URLSearchParams(location.search);
   if(q.get('code')){
     try{save(await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:redirect(),code_verifier:ls.get(K.ver)||''}))}catch(e){msg('Error al iniciar sesión: '+e.message,true);open(true)}
@@ -141,10 +112,9 @@ addEventListener('keydown',e=>{if(e.key==='Escape')open(false)});
 })();
 return{
   pos,seek:s=>player&&player.seek(s*1000),toggle:p=>player&&(p?player.resume():player.pause()),
-  next:()=>player&&player.nextTrack(),prev:()=>{if(pos()>3)player&&player.seek(0);else player&&player.previousTrack()},
+  next:()=>player&&player.nextTrack(),prev:()=>{if(pos()>3)seek(0);else player&&player.previousTrack()},
   stop:()=>{player&&player.pause()},get dur(){return st.dur},
-  playIndex:i=>ctx==='liked'?playLikedAt(i):start({context_uri:ctx,offset:{uri:Q[i].uri}}),
-  playEntry,
+  playIndex:i=>start({context_uri:ctx,offset:{uri:Q[i].uri}}),playEntry,
   shuffle:b=>flag('/me/player/shuffle?state=',b),repeat:b=>flag('/me/player/repeat?state=',b?'context':'off')
 };
 })();
