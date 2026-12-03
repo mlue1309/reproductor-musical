@@ -114,13 +114,13 @@ async function playEntry(a){
         j.items.forEach(x=>{if(x.track&&x.track.uri)items.push({uri:x.track.uri,title:x.track.name})});
         u=j.next?j.next.replace('https://api.spotify.com/v1',''):null;
       }
-      Q=items;ctx='liked';qi=0;renderQ();
-      playLikedAt(0);
+      status('');
+      Q=items;ctx='liked';qi=-1;renderQ();setQ(true);
       return;
     }
     if(a.sp.type==='album'){const j=await api('/albums/'+a.sp.id);items=j.tracks.items.map(x=>({uri:x.uri,title:x.name}))}
     else{const j=await api('/playlists/'+a.sp.id+'/items?limit=100');items=j.items.map(x=>{const y=x.item||x.track;return y&&y.uri?{uri:y.uri,title:y.name}:null}).filter(Boolean)}
-    Q=items;ctx=a.sp.uri;qi=0;renderQ();start({context_uri:a.sp.uri});
+    Q=items;ctx=a.sp.uri;qi=-1;renderQ();setQ(true);
   }catch(e){msg('No pude abrir "'+a.name+'": '+e.message)}
 }
 const flag=(p,v)=>dev&&api(p+v+'&device_id='+dev,{method:'PUT'}).catch(()=>{});
