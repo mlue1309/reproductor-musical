@@ -41,12 +41,16 @@
     <div class="sh"><h2>Personalizar disco</h2><button class="x" id="close" aria-label="Cerrar">✕</button></div>
     <div class="row"><span>Formato</span><div class="opts" data-k="fmt">
       <button class="pill" data-v="vinyl">Vinilo</button><button class="pill" data-v="cd">CD</button></div></div>
-    <div class="row"><span>Acabado</span><div class="opts" data-k="fin">
-      <button class="pill" data-v="plain">Liso</button><button class="pill" data-v="marble">Mármol</button><button class="pill" data-v="glitter">Glitter</button><button class="pill only-cd" data-v="cover">Portada</button></div></div>
+    <div class="row"><span>Base</span><div class="opts" data-k="base">
+      <button class="pill" data-v="plain">Liso</button><button class="pill" data-v="half">Mitad</button><button class="pill" data-v="tri">Tres</button><button class="pill" data-v="quad">Cuatro</button><button class="pill" data-v="stripe">Rayas</button><button class="pill" data-v="swirl">Remolino</button><button class="pill" data-v="cover">Portada</button></div></div>
+    <div class="row"><span>Efecto</span><div class="opts" data-k="fx">
+      <button class="pill" data-v="none">Ninguno</button><button class="pill" data-v="marble">Mármol</button><button class="pill" data-v="glitter">Glitter</button><button class="pill" data-v="splat">Salpicado</button><button class="pill" data-v="smoke">Humo</button></div></div>
     <div class="row colors">
-      <label>Color <input type="color" id="c1" value="#7b2cbf"></label>
-      <label class="only-marble">Color 2 <input type="color" id="c2" value="#ff9e00"></label>
+      <label>Color 1 <input type="color" id="c1" value="#7b2cbf"></label>
+      <label>Color 2 <input type="color" id="c2" value="#ff9e00"></label>
+      <label>Color 3 <input type="color" id="c4" value="#2ec4b6"></label>
     </div>
+    <div class="row"><button class="pill" id="autogen">Generar desde la portada</button></div>
     <div class="row only-vinyl"><span>Centro del vinilo</span><div class="opts" data-k="cen">
       <button class="pill" data-v="cover">Portada</button><button class="pill" data-v="color">Color liso</button></div></div>
     <div class="row colors only-label"><label>Color del centro <input type="color" id="c3" value="#e8466b"></label></div>
@@ -66,6 +70,8 @@
   </div>
   <div class="lib" id="lib" role="dialog" aria-label="Álbumes">
     <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="tools"><input class="inp" id="lq" type="search" placeholder="Buscar álbum, artista o playlist"><select class="inp" id="lsort" aria-label="Ordenar"><option value="name">A–Z</option><option value="artist">Artista</option><option value="n">Más canciones</option></select></div>
+    <div class="opts chips" id="lchips"><button class="pill" data-v="all" aria-pressed="true">Todo</button><button class="pill" data-v="album" aria-pressed="false">Álbumes</button><button class="pill" data-v="playlist" aria-pressed="false">Playlists</button><button class="pill" data-v="local" aria-pressed="false">Mis archivos</button></div>
     <div class="lgrid" id="lgrid"></div>
   </div>
 </div>
@@ -76,26 +82,59 @@ let L=[];
 const $=id=>document.getElementById(id),app=$('app'),lyr=$('lyrics'),aud=$('aud');
 const svgURI=s=>'url("data:image/svg+xml,'+encodeURIComponent(s)+'")';
 const rgb=h=>[1,3,5].map(i=>(parseInt(h.substr(i,2),16)/255).toFixed(3));
-const S={fmt:'vinyl',fin:'plain',cen:'cover',c1:'#7b2cbf',c2:'#ff9e00',c3:'#e8466b',cover:null};
-function marble(a,b){const [r,g,bl]=rgb(b);return svgURI(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><filter id="f" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".007 .011" numOctaves="4" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${bl} 1 0 0 0 0"/><feComponentTransfer><feFuncA type="table" tableValues="0 .1 1 1 .1 0 .9 1 .1 0"/></feComponentTransfer></filter><rect width="400" height="400" fill="${a}"/><rect width="400" height="400" filter="url(#f)"/></svg>`)}
-function sparkle(seed,f,th,col){return svgURI(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><filter id="f" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f}" numOctaves="1" seed="${seed}"/><feColorMatrix type="matrix" values="0 0 0 0 ${col[0]} 0 0 0 0 ${col[1]} 0 0 0 0 ${col[2]} 9 0 0 0 ${-th}"/></filter><rect width="400" height="400" filter="url(#f)"/></svg>`)}
+const S={fmt:'vinyl',base:'plain',fx:'none',cen:'cover',c1:'#7b2cbf',c2:'#ff9e00',c3:'#e8466b',c4:'#2ec4b6',cover:null};
+const mig=d=>{const o={fmt:d.fmt,cen:d.cen,c1:d.c1,c2:d.c2,c3:d.c3,c4:d.c4||'#2ec4b6',base:d.base,fx:d.fx};if(!o.base){o.base=d.fin==='cover'?'cover':'plain';o.fx=d.fin==='marble'||d.fin==='glitter'?d.fin:'none'}return o};
+const fxSvg=i=>svgURI(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">${i}</svg>`);
+const flt=(f,oct,seed,m,tbl)=>`<filter id="f" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f}" numOctaves="${oct}" seed="${seed}"/><feColorMatrix type="matrix" values="${m}"/>${tbl?`<feComponentTransfer><feFuncA type="table" tableValues="${tbl}"/></feComponentTransfer>`:''}</filter><rect width="400" height="400" filter="url(#f)"/>`;
+const mat=(c,a)=>{const [r,g,b]=rgb(c);return `0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} ${a}`};
+const marble=c=>fxSvg(flt('.007 .011',4,7,mat(c,'1 0 0 0 0'),'0 .1 1 1 .1 0 .9 1 .1 0'));
+const smoke=c=>fxSvg(flt('.004 .008',3,3,mat(c,'1.6 0 0 0 -.55')));
+const sparkle=(seed,f,th,col)=>fxSvg(flt(f,1,seed,`0 0 0 0 ${col[0]} 0 0 0 0 ${col[1]} 0 0 0 0 ${col[2]} 9 0 0 0 ${-th}`));
+function splatter(cols){let s='',x=11;const R=()=>(x=(x*16807)%2147483647)/2147483647;
+  for(let i=0;i<46;i++){const c=cols[i%cols.length],cx=R()*400,cy=R()*400,r=3+R()*R()*26;s+=`<circle cx="${cx|0}" cy="${cy|0}" r="${r.toFixed(1)}" fill="${c}"/>`;
+    for(let k=0;k<4;k++)s+=`<circle cx="${(cx+(R()-.5)*r*5)|0}" cy="${(cy+(R()-.5)*r*5)|0}" r="${(r*.2+R()*2).toFixed(1)}" fill="${c}"/>`}
+  return fxSvg(s)}
+function baseCSS(){const {c1:a,c2:b,c4:c}=S;
+  return {half:`conic-gradient(from 90deg,${a} 0 50%,${b} 0 100%)`,tri:`conic-gradient(${a} 0 33.3%,${b} 0 66.6%,${c} 0 100%)`,
+    quad:`conic-gradient(${a} 0 25%,${b} 0 50%,${a} 0 75%,${b} 0 100%)`,stripe:`repeating-linear-gradient(115deg,${a} 0 12%,${b} 12% 24%)`,
+    swirl:`repeating-conic-gradient(${a},${b} 30deg,${a} 60deg)`}[S.base]||`linear-gradient(${a},${a})`}
+function texLayers(cv){
+  const L=[],W='100% 100%';
+  if(S.fx==='glitter')L.push([sparkle(3,.85,5.9,[1,1,1]),W],[sparkle(11,.55,5.7,[1,.92,.6]),W]);
+  if(S.fx==='marble')L.push([marble(S.c2),W]);
+  if(S.fx==='smoke')L.push([smoke(S.c2),W]);
+  if(S.fx==='splat')L.push([splatter([S.c2,S.c4,'#ffffff']),W]);
+  cv=cv||S.cover;
+  L.push(S.base==='cover'&&cv?[cv,'cover']:[baseCSS(),W]);
+  return L;
+}
 function draw(){
-  const t=$('tex'),a=S.c1;
-  if(S.fmt==='cd'&&S.fin==='cover'&&S.cover){t.style.background=S.cover;t.style.backgroundSize='cover'}
-  else if(S.fin==='marble'){t.style.background=marble(a,S.c2);t.style.backgroundSize='100% 100%'}
-  else if(S.fin==='glitter'){
-    t.style.background=[sparkle(3,.85,5.9,[1,1,1]),sparkle(11,.55,5.7,[1,.92,.6]),`radial-gradient(circle at 30% 25%,${a},${a} 40%,rgba(0,0,0,.45) 140%),${a}`].join(',');t.style.backgroundSize='100% 100%'}
-  else{t.style.background=a}
+  const t=$('tex'),ly=texLayers();
+  t.style.backgroundColor=S.c1;t.style.backgroundImage=ly.map(x=>x[0]).join(',');t.style.backgroundSize=ly.map(x=>x[1]).join(',');t.style.backgroundPosition='center';t.style.backgroundRepeat='no-repeat';
   const l=$('label');
   l.style.background=S.cen==='cover'&&S.cover?S.cover:`conic-gradient(from 30deg,${S.c3},${S.c3}cc,${S.c3})`;
   l.style.backgroundSize='cover';l.style.backgroundPosition='center';
-  app.dataset.fmt=S.fmt;app.dataset.fin=S.fin;app.dataset.cen=S.cen;
+  app.dataset.fmt=S.fmt;app.dataset.cen=S.cen;
   document.querySelectorAll('[data-k]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S[g.dataset.k]===b.dataset.v)));
-  try{localStorage.setItem('disc.last',JSON.stringify({fmt:S.fmt,fin:S.fin,cen:S.cen,c1:S.c1,c2:S.c2,c3:S.c3}))}catch(e){}
+  try{localStorage.setItem('disc.last',JSON.stringify({fmt:S.fmt,base:S.base,fx:S.fx,cen:S.cen,c1:S.c1,c2:S.c2,c3:S.c3,c4:S.c4}))}catch(e){}
 }
-document.querySelectorAll('[data-k]').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[g.dataset.k]=b.dataset.v;if(S.fmt==='vinyl'&&S.fin==='cover')S.fin='plain';draw()});
-['c1','c2','c3'].forEach(k=>$(k).oninput=e=>{S[k]=e.target.value;draw()});
-$('cov').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{coverFromTag=false;S.cover=`url("${r.result}")`;if(S.fmt==='cd')S.fin='cover';S.cen='cover';draw()};r.readAsDataURL(f)};
+function palette(img){const c=document.createElement('canvas');c.width=c.height=48;const x=c.getContext('2d');x.drawImage(img,0,0,48,48);
+  const d=x.getImageData(0,0,48,48).data,m={};
+  for(let i=0;i<d.length;i+=4){const k=(d[i]>>4)+','+(d[i+1]>>4)+','+(d[i+2]>>4),mx=Math.max(d[i],d[i+1],d[i+2]),mn=Math.min(d[i],d[i+1],d[i+2]);(m[k]=m[k]||{n:0,c:[d[i],d[i+1],d[i+2]]}).n+=1+(mx?(mx-mn)/mx:0)*2}
+  const out=[];for(const e of Object.values(m).sort((a,b)=>b.n-a.n)){if(out.every(o=>Math.hypot(o[0]-e.c[0],o[1]-e.c[1],o[2]-e.c[2])>70))out.push(e.c);if(out.length===3)break}
+  while(out.length<3)out.push(out[0]||[40,40,60]);
+  return out.map(v=>'#'+v.map(n=>n.toString(16).padStart(2,'0')).join(''))}
+function flash(m){const b=$('autogen');b.textContent=m;setTimeout(()=>b.textContent='Generar desde la portada',2600)}
+function autogen(){
+  if(!S.cover){flash('Primero carga una portada');return}
+  const im=new Image();im.crossOrigin='anonymous';
+  im.onload=()=>{try{const [a,b,c]=palette(im);Object.assign(S,{c1:a,c2:b,c4:c,c3:c,base:'half',fx:'marble'});['c1','c2','c3','c4'].forEach(k=>$(k).value=S[k]);draw()}catch(e){flash('No pude leer esta portada')}};
+  im.onerror=()=>flash('No pude leer esta portada');
+  im.src=S.cover.slice(5,-2);
+}
+document.querySelectorAll('[data-k]').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[g.dataset.k]=b.dataset.v;draw()});
+['c1','c2','c3','c4'].forEach(k=>$(k).oninput=e=>{S[k]=e.target.value;draw()});
+$('cov').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{coverFromTag=false;S.cover=`url("${r.result}")`;if(S.fmt==='cd')S.base='cover';S.cen='cover';draw()};r.readAsDataURL(f)};
 function setSheet(o){if(o){setQ(false);$('spsheet').classList.remove('open')}$('sheet').classList.toggle('open',o);$('open').setAttribute('aria-expanded',o)}
 function setQ(o){if(o){setSheet(false);$('spsheet').classList.remove('open')}$('qsheet').classList.toggle('open',o)}
 $('open').onclick=()=>setSheet(!$('sheet').classList.contains('open'));
@@ -201,18 +240,32 @@ async function scan(files){
   $('lstat').textContent=LIB.length+' álbumes · '+aus.length+' canciones';
   renderLib();
 }
+let LF={q:'',sort:'name',f:'all'};
 function renderLib(){
   const g=$('lgrid');g.innerHTML='';
-  if(!LIB.length){g.textContent='Carga una carpeta de música para ver tus álbumes.';return}
-  LIB.forEach((a,i)=>{const b=document.createElement('button');b.className='alb';
-    b.innerHTML='<span class="ad"><span class="adc"></span></span><b></b><small></small>';
-    if(a.cover)b.querySelector('.adc').style.backgroundImage=a.cover;else b.querySelector('.adc').style.background=S.c3;
+  if(!LIB.length){g.textContent='Carga una carpeta de música o conecta Spotify para ver tus álbumes.';return}
+  const q=LF.q.trim().toLowerCase(),cnt=a=>a.n??a.tracks.length;
+  const ok=a=>LF.f==='all'||(LF.f==='local'&&!a.sp)||(LF.f==='album'&&(!a.sp||a.sp.type==='album'))||(LF.f==='playlist'&&a.sp&&a.sp.type==='playlist');
+  const items=LIB.filter(a=>ok(a)&&(!q||(a.name+' '+a.artist).toLowerCase().includes(q)));
+  items.sort((x,y)=>LF.sort==='n'?cnt(y)-cnt(x):LF.sort==='artist'?(x.artist||'~').localeCompare(y.artist||'~')||x.name.localeCompare(y.name):x.name.localeCompare(y.name));
+  if(!items.length){g.textContent='No hay resultados.';return}
+  const ly=items.length<=60||S.base==='cover'?texLayers():null;
+  items.forEach(a=>{const b=document.createElement('button');b.className='alb';
+    b.innerHTML='<span class="ad"><span class="adg"></span><span class="adc"></span></span><b></b><small></small><small class="ty"></small>';
+    const l=ly&&S.base==='cover'?texLayers(a.cover):ly,ad=b.querySelector('.ad');
+    if(l){ad.style.backgroundColor=S.c1;ad.style.backgroundImage=l.map(x=>x[0]).join(',');ad.style.backgroundSize=l.map(x=>x[1]).join(',')}
+    const c=b.querySelector('.adc');if(a.cover)c.style.backgroundImage=a.cover;else c.style.background=S.c3;
     b.querySelector('b').textContent=a.name;
-    b.querySelector('small').textContent=a.sp?a.sub:(a.artist?a.artist+' · ':'')+a.tracks.length+' canciones';
+    b.querySelector('small').textContent=a.sp?(a.sub||''):(a.artist?a.artist+' · ':'')+cnt(a)+' canciones';
+    b.querySelector('.ty').textContent=a.sp?(a.sp.type==='playlist'?'Playlist':'Álbum · Spotify'):'Álbum · Archivos';
     b.onclick=()=>{if(a.sp){setLib(false);SP.playEntry(a);return}Q=a.tracks.map(x=>({f:x.f,lrc:x.lrc,title:x.title}));setLib(false);go(0)};
     g.appendChild(b)});
 }
 $('dir').onchange=e=>scan(e.target.files);
+$('lq').oninput=e=>{LF.q=e.target.value;renderLib()};
+$('lsort').onchange=e=>{LF.sort=e.target.value;renderLib()};
+$('lchips').onclick=e=>{const b=e.target.closest('button');if(!b)return;LF.f=b.dataset.v;[...$('lchips').children].forEach(x=>x.setAttribute('aria-pressed',x===b));renderLib()};
+$('autogen').onclick=autogen;
 $('libopen').onclick=()=>{renderLib();setLib(true)};
 $('lclose').onclick=()=>setLib(false);
 $('lshuf').onclick=()=>{if(!LIB.length)return;Q=LIB.flatMap(a=>a.tracks).map(x=>({f:x.f,lrc:x.lrc,title:x.title}));shuffle=true;$('shuf').setAttribute('aria-pressed',true);setLib(false);go(Math.floor(Math.random()*Q.length))};
@@ -231,19 +284,19 @@ function renderD(){
   g.style.opacity=1;
   D.forEach((d,i)=>{const w=document.createElement('span');w.className='dchip';
     const a=document.createElement('button');a.className='pill';a.textContent=d.name;
-    a.onclick=()=>{Object.assign(S,{fmt:d.fmt,fin:d.fin,cen:d.cen,c1:d.c1,c2:d.c2,c3:d.c3});['c1','c2','c3'].forEach(k=>$(k).value=S[k]);draw()};
+    a.onclick=()=>{Object.assign(S,mig(d));['c1','c2','c3','c4'].forEach(k=>$(k).value=S[k]);draw()};
     const x=document.createElement('button');x.className='pill';x.textContent='✕';x.setAttribute('aria-label','Borrar '+d.name);
     x.onclick=()=>{D.splice(i,1);saveD();renderD()};
     w.append(a,x);g.appendChild(w)});
 }
 $('dsave').onclick=()=>{
-  const fin={plain:'liso',marble:'mármol',glitter:'glitter',cover:'portada'}[S.fin];
-  D.push({name:(S.fmt==='cd'?'CD ':'Vinilo ')+fin+' '+(D.length+1),fmt:S.fmt,fin:S.fin,cen:S.cen,c1:S.c1,c2:S.c2,c3:S.c3});saveD();renderD()};
+  const B={plain:'liso',half:'mitad',tri:'tres',quad:'cuatro',stripe:'rayas',swirl:'remolino',cover:'portada'},F={none:'',marble:' mármol',glitter:' glitter',splat:' salpicado',smoke:' humo'};
+  D.push({name:(S.fmt==='cd'?'CD ':'Vinilo ')+B[S.base]+F[S.fx]+' '+(D.length+1),fmt:S.fmt,base:S.base,fx:S.fx,cen:S.cen,c1:S.c1,c2:S.c2,c3:S.c3,c4:S.c4});saveD();renderD()};
 renderD();
 renderQ();
 addEventListener('resize',()=>render(true));
 document.fonts&&document.fonts.ready.then(()=>render(true));
-try{const z=JSON.parse(localStorage.getItem('disc.last'));if(z){Object.assign(S,z);['c1','c2','c3'].forEach(k=>$(k).value=S[k])}}catch(e){}
+try{const z=JSON.parse(localStorage.getItem('disc.last'));if(z){Object.assign(S,mig(z));['c1','c2','c3','c4'].forEach(k=>$(k).value=S[k])}}catch(e){}
 draw();render(true);requestAnimationFrame(tick);
 </script>
 <script src="spotify.js"></script>

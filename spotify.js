@@ -79,10 +79,10 @@ async function start(body){
 async function loadLib(){
   const out=[];let err=[];
   try{let u='/me/albums?limit=50';for(let i=0;i<4&&u;i++){const j=await api(u);
-    j.items.forEach(x=>{const a=x.album;out.push({name:a.name,artist:a.artists.map(z=>z.name).join(', '),sub:'Spotify · '+a.artists[0].name,cover:a.images[0]?`url("${a.images[0].url}")`:null,tracks:[],sp:{type:'album',id:a.id,uri:a.uri}})});
+    j.items.forEach(x=>{const a=x.album;out.push({name:a.name,artist:a.artists.map(z=>z.name).join(', '),sub:'Spotify · '+a.artists[0].name,cover:a.images[0]?`url("${a.images[0].url}")`:null,tracks:[],n:a.total_tracks,sp:{type:'album',id:a.id,uri:a.uri}})});
     u=j.next?j.next.replace('https://api.spotify.com/v1',''):null}}catch(e){err.push('álbumes')}
   try{let u='/me/playlists?limit=50';for(let i=0;i<4&&u;i++){const j=await api(u);
-    j.items.filter(Boolean).forEach(p=>out.push({name:p.name,artist:'',sub:'Spotify · Playlist',cover:p.images&&p.images[0]?`url("${p.images[0].url}")`:null,tracks:[],sp:{type:'playlist',id:p.id,uri:p.uri}}));
+    j.items.filter(Boolean).forEach(p=>out.push({name:p.name,artist:'',sub:'Spotify · Playlist',cover:p.images&&p.images[0]?`url("${p.images[0].url}")`:null,tracks:[],n:(p.items&&p.items.total)||(p.tracks&&p.tracks.total)||0,sp:{type:'playlist',id:p.id,uri:p.uri}}));
     u=j.next?j.next.replace('https://api.spotify.com/v1',''):null}}catch(e){err.push('playlists')}
   LIB=LIB.filter(a=>!a.sp).concat(out);renderLib();
   $('lstat').textContent=out.length+' de Spotify'+(err.length?' · no pude leer: '+err.join(', '):'');

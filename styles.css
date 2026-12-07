@@ -82,3 +82,9 @@ input[type=color]{width:38px;height:38px;border:0;padding:0;background:none;bord
 .inp{width:100%;font:inherit;padding:.65rem .85rem;border:0;border-radius:12px;background:var(--panel);color:var(--ink)}
 .code{display:block;font-size:.72rem;word-break:break-all;background:var(--panel);padding:.5rem .7rem;border-radius:10px}
 .hint{font-size:.82rem;opacity:.75;margin:.7rem 0 0}
+
+.tools{display:flex;gap:.6rem;margin-bottom:.7rem}.tools .inp{flex:1}.tools select{flex:none;width:auto}
+.chips{justify-content:flex-start;margin-bottom:1.1rem}
+.ad{overflow:hidden;background-position:center;background-repeat:no-repeat}
+.adg{position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,rgba(0,0,0,.22) 0 1px,rgba(255,255,255,.04) 2px 3px)}
+.alb small.ty{opacity:.45;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;margin-top:.1rem}
