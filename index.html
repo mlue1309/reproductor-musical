@@ -69,7 +69,7 @@
     <p class="hint" id="spmsg">Necesitas Spotify Premium.</p>
   </div>
   <div class="lib" id="lib" role="dialog" aria-label="Álbumes">
-    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lrec" hidden></button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lrec" hidden></button><button class="pill" id="lclear">Vaciar carpetas</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
     <div class="tools"><input class="inp" id="lq" type="search" placeholder="Buscar álbum, artista o playlist"><select class="inp" id="lsort" aria-label="Ordenar"><option value="name">A–Z</option><option value="artist">Artista</option><option value="n">Más canciones</option></select></div>
     <div class="opts chips" id="lchips"><button class="pill" data-v="all" aria-pressed="true">Todo</button><button class="pill" data-v="album" aria-pressed="false">Álbumes</button><button class="pill" data-v="playlist" aria-pressed="false">Playlists</button><button class="pill" data-v="local" aria-pressed="false">Mis archivos</button></div>
     <div class="lgrid" id="lgrid"></div>
@@ -239,7 +239,7 @@ async function scan(files,quiet){
   const lrcs=new Map(files.filter(f=>/\.lrc$/i.test(f.name)).map(f=>[base(f.name).toLowerCase(),f]));
   if(!quiet)setLib(true);
   let db=null;try{db=await mdb()}catch(e){}
-  const map=new Map(),total=aus.length;let done=0,last=performance.now();
+  const map=new Map(),total=aus.length;LIB.filter(a=>!a.sp).forEach(a=>map.set(a.name,a));let done=0,last=performance.now();
   const flush=()=>{
     map.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.f.name.localeCompare(y.f.name,undefined,{numeric:true})));
     LIB=[...[...map.values()].sort((x,y)=>x.name.localeCompare(y.name)),...LIB.filter(a=>a.sp)];
@@ -252,11 +252,11 @@ async function scan(files,quiet){
     const al=m.album||'Sin álbum';
     let a=map.get(al);if(!a){a={name:al,artist:m.artist,cover:null,tracks:[]};map.set(al,a)}
     if(!a.cover&&m.cover)a.cover=`url("${URL.createObjectURL(m.cover)}")`;
-    a.tracks.push({f,title:m.title,n:m.n,lrc:lrcs.get(base(f.name).toLowerCase())||null});
+    if(!a.tracks.some(t=>t.key===key))a.tracks.push({key,f,title:m.title,n:m.n,lrc:lrcs.get(base(f.name).toLowerCase())||null});
     done++;$('lstat').textContent='Leyendo '+done+' de '+total;
     if(performance.now()-last>1500){last=performance.now();flush()}
   });
-  flush();$('lstat').textContent=map.size+' álbumes · '+total+' canciones';$('lrec').hidden=true;
+  flush();$('lstat').textContent=map.size+' álbumes · '+[...map.values()].reduce((s,a)=>s+a.tracks.length,0)+' canciones';$('lrec').hidden=true;
 }
 let LF={q:'',sort:'name',f:'all'};
 function renderLib(){
@@ -284,9 +284,9 @@ $('lq').oninput=e=>{LF.q=e.target.value;renderLib()};
 $('lsort').onchange=e=>{LF.sort=e.target.value;renderLib()};
 $('lchips').onclick=e=>{const b=e.target.closest('button');if(!b)return;LF.f=b.dataset.v;[...$('lchips').children].forEach(x=>x.setAttribute('aria-pressed',x===b));renderLib()};
 $('autogen').onclick=autogen;
-/* Carpeta recordada (Chrome/Edge): se guarda el acceso y se vuelve a leer sola */
-const idb=(m,v)=>new Promise((res,rej)=>{const r=indexedDB.open('disco',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);
-  r.onsuccess=()=>{const st=r.result.transaction('kv',m==='get'?'readonly':'readwrite').objectStore('kv'),q=m==='get'?st.get('dir'):st.put(v,'dir');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}});
+/* Carpetas recordadas (Chrome/Edge): se guardan todas las que agregas */
+const idb=(m,v,k)=>new Promise((res,rej)=>{const r=indexedDB.open('disco',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);
+  r.onsuccess=()=>{const st=r.result.transaction('kv',m==='get'?'readonly':'readwrite').objectStore('kv'),q=m==='get'?st.get(k||'dirs'):st.put(v,k||'dirs');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}});
 async function walk(dir,out){
   const subs=[],pend=[];
   for await(const [n,x] of dir.entries()){
@@ -297,22 +297,38 @@ async function walk(dir,out){
   await pool(subs,6,d=>walk(d,out));
   return out;
 }
-let SAVED=null;
+let SAVED=[];
+const saveList=()=>idb('set',SAVED).catch(()=>{});
+async function loadSaved(){if(SAVED.length)return;try{const v=await idb('get');if(Array.isArray(v))SAVED=v;else{const o=await idb('get',0,'dir');if(o)SAVED=[o]}}catch(e){}}
 async function restoreFolder(ask){
   if(!window.showDirectoryPicker)return false;
   try{
-    SAVED=SAVED||await idb('get');if(!SAVED)return false;
-    let p=await SAVED.queryPermission({mode:'read'});
-    if(p!=='granted'&&ask)p=await SAVED.requestPermission({mode:'read'});
-    if(p!=='granted'){$('lrec').textContent='Reconectar carpeta «'+SAVED.name+'»';$('lrec').hidden=false;return false}
-    await scan(await walk(SAVED,[]),!ask);return true;
+    await loadSaved();if(!SAVED.length)return false;
+    const files=[];let pend=false;
+    for(const d of SAVED){
+      let p=await d.queryPermission({mode:'read'});
+      if(p!=='granted'&&ask)p=await d.requestPermission({mode:'read'});
+      if(p==='granted')await walk(d,files);else pend=true;
+    }
+    if(files.length)await scan(files,!ask);
+    if(pend){$('lrec').textContent='Reconectar carpetas ('+SAVED.length+')';$('lrec').hidden=false}
+    return !pend;
   }catch(e){return false}
 }
 $('lrec').onclick=()=>restoreFolder(true);
+$('lclear').onclick=e=>{const b=e.currentTarget;
+  if(b.dataset.s!=='1'){b.dataset.s='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.s='';b.textContent='Vaciar carpetas'},3000);return}
+  b.dataset.s='';b.textContent='Vaciar carpetas';SAVED=[];saveList();LIB=LIB.filter(a=>a.sp);$('lrec').hidden=true;renderLib()};
 $('dir').addEventListener('click',async e=>{
   if(!window.showDirectoryPicker)return;
   e.preventDefault();
-  try{const d=await showDirectoryPicker({mode:'read'});SAVED=d;try{await idb('set',d)}catch(x){}await scan(await walk(d,[]))}catch(x){}
+  try{
+    const d=await showDirectoryPicker({mode:'read'});
+    await loadSaved();
+    let dup=false;for(const s of SAVED)if(await s.isSameEntry(d)){dup=true;break}
+    if(!dup){SAVED.push(d);saveList()}
+    await scan(await walk(d,[]));
+  }catch(x){}
 });
 restoreFolder(false);
 $('libopen').onclick=()=>{renderLib();setLib(true);if(!LIB.some(a=>!a.sp))restoreFolder(true)};
