@@ -88,3 +88,7 @@ input[type=color]{width:38px;height:38px;border:0;padding:0;background:none;bord
 .ad{overflow:hidden;background-position:center;background-repeat:no-repeat}
 .adg{position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,rgba(0,0,0,.22) 0 1px,rgba(255,255,255,.04) 2px 3px)}
 .alb small.ty{opacity:.45;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;margin-top:.1rem}
+
+[hidden]{display:none!important}
+
+.alb{content-visibility:auto;contain-intrinsic-size:auto 190px}

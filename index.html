@@ -69,7 +69,7 @@
     <p class="hint" id="spmsg">Necesitas Spotify Premium.</p>
   </div>
   <div class="lib" id="lib" role="dialog" aria-label="Álbumes">
-    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="sh"><h2>Álbumes</h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lrec" hidden></button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
     <div class="tools"><input class="inp" id="lq" type="search" placeholder="Buscar álbum, artista o playlist"><select class="inp" id="lsort" aria-label="Ordenar"><option value="name">A–Z</option><option value="artist">Artista</option><option value="n">Más canciones</option></select></div>
     <div class="opts chips" id="lchips"><button class="pill" data-v="all" aria-pressed="true">Todo</button><button class="pill" data-v="album" aria-pressed="false">Álbumes</button><button class="pill" data-v="playlist" aria-pressed="false">Playlists</button><button class="pill" data-v="local" aria-pressed="false">Mis archivos</button></div>
     <div class="lgrid" id="lgrid"></div>
@@ -221,24 +221,42 @@ async function go(i){
 $('file').onchange=e=>load(e.target.files);
 let LIB=[];
 function setLib(o){$('lib').classList.toggle('open',o);if(o){setSheet(false);setQ(false)}}
-async function scan(files){
+/* Lectura rápida: en paralelo, con caché de metadatos y portadas reducidas */
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}}))}
+const mdb=()=>new Promise((res,rej)=>{const r=indexedDB.open('disco-meta',1);r.onupgradeneeded=()=>r.result.createObjectStore('m');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const mget=(db,k)=>new Promise(res=>{try{const q=db.transaction('m').objectStore('m').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}});
+const mput=(db,k,v)=>{try{db.transaction('m','readwrite').objectStore('m').put(v,k)}catch(e){}};
+async function thumb(p){
+  const raw=new Blob([new Uint8Array(p.data)],{type:p.format});
+  try{const bm=await createImageBitmap(raw,{resizeWidth:240,resizeQuality:'low'});
+    const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);
+    return await new Promise(r=>c.toBlob(b=>r(b||raw),'image/jpeg',.8))}catch(e){return raw}
+}
+async function scan(files,quiet){
   files=[...files];
   const aus=files.filter(f=>f.type.startsWith('audio/')||/\.(mp3|m4a|flac|wav|ogg|aac)$/i.test(f.name));
   if(!aus.length)return;
-  const lrcs=files.filter(f=>/\.lrc$/i.test(f.name));
-  setLib(true);$('lgrid').innerHTML='';
-  const map=new Map();
-  for(let i=0;i<aus.length;i++){
-    $('lstat').textContent='Leyendo '+(i+1)+' de '+aus.length;
-    const f=aus[i],tg=await tags(f),al=tg.album||'Sin álbum';
-    let a=map.get(al);if(!a){a={name:al,artist:tg.artist||'',cover:null,tracks:[]};map.set(al,a)}
-    if(!a.cover&&tg.picture)a.cover=`url("${URL.createObjectURL(new Blob([new Uint8Array(tg.picture.data)],{type:tg.picture.format}))}")`;
-    a.tracks.push({f,title:tg.title,n:parseInt(tg.track)||999,lrc:lrcs.find(l=>base(l.name).toLowerCase()===base(f.name).toLowerCase())||null});
-  }
-  LIB=[...[...map.values()].sort((x,y)=>x.name.localeCompare(y.name)),...LIB.filter(a=>a.sp)];
-  LIB.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.f.name.localeCompare(y.f.name,undefined,{numeric:true})));
-  $('lstat').textContent=LIB.length+' álbumes · '+aus.length+' canciones';
-  renderLib();
+  const lrcs=new Map(files.filter(f=>/\.lrc$/i.test(f.name)).map(f=>[base(f.name).toLowerCase(),f]));
+  if(!quiet)setLib(true);
+  let db=null;try{db=await mdb()}catch(e){}
+  const map=new Map(),total=aus.length;let done=0,last=performance.now();
+  const flush=()=>{
+    map.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.f.name.localeCompare(y.f.name,undefined,{numeric:true})));
+    LIB=[...[...map.values()].sort((x,y)=>x.name.localeCompare(y.name)),...LIB.filter(a=>a.sp)];
+    if($('lib').classList.contains('open'))renderLib();
+  };
+  await pool(aus,6,async f=>{
+    const key=f.name+'|'+f.size+'|'+f.lastModified;
+    let m=db?await mget(db,key):null;
+    if(!m){const tg=await tags(f);m={album:tg.album||'',artist:tg.artist||'',title:tg.title||'',n:parseInt(tg.track)||999,cover:tg.picture?await thumb(tg.picture):null};if(db)mput(db,key,m)}
+    const al=m.album||'Sin álbum';
+    let a=map.get(al);if(!a){a={name:al,artist:m.artist,cover:null,tracks:[]};map.set(al,a)}
+    if(!a.cover&&m.cover)a.cover=`url("${URL.createObjectURL(m.cover)}")`;
+    a.tracks.push({f,title:m.title,n:m.n,lrc:lrcs.get(base(f.name).toLowerCase())||null});
+    done++;$('lstat').textContent='Leyendo '+done+' de '+total;
+    if(performance.now()-last>1500){last=performance.now();flush()}
+  });
+  flush();$('lstat').textContent=map.size+' álbumes · '+total+' canciones';$('lrec').hidden=true;
 }
 let LF={q:'',sort:'name',f:'all'};
 function renderLib(){
@@ -249,7 +267,7 @@ function renderLib(){
   const items=LIB.filter(a=>ok(a)&&(!q||(a.name+' '+a.artist).toLowerCase().includes(q)));
   items.sort((x,y)=>LF.sort==='n'?cnt(y)-cnt(x):LF.sort==='artist'?(x.artist||'~').localeCompare(y.artist||'~')||x.name.localeCompare(y.name):x.name.localeCompare(y.name));
   if(!items.length){g.textContent='No hay resultados.';return}
-  const ly=items.length<=60||S.base==='cover'?texLayers():null;
+  const ly=items.length<=30||S.base==='cover'?texLayers():null;
   items.forEach(a=>{const b=document.createElement('button');b.className='alb';
     b.innerHTML='<span class="ad"><span class="adg"></span><span class="adc"></span></span><b></b><small></small><small class="ty"></small>';
     const l=ly&&S.base==='cover'?texLayers(a.cover):ly,ad=b.querySelector('.ad');
@@ -266,7 +284,38 @@ $('lq').oninput=e=>{LF.q=e.target.value;renderLib()};
 $('lsort').onchange=e=>{LF.sort=e.target.value;renderLib()};
 $('lchips').onclick=e=>{const b=e.target.closest('button');if(!b)return;LF.f=b.dataset.v;[...$('lchips').children].forEach(x=>x.setAttribute('aria-pressed',x===b));renderLib()};
 $('autogen').onclick=autogen;
-$('libopen').onclick=()=>{renderLib();setLib(true)};
+/* Carpeta recordada (Chrome/Edge): se guarda el acceso y se vuelve a leer sola */
+const idb=(m,v)=>new Promise((res,rej)=>{const r=indexedDB.open('disco',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);
+  r.onsuccess=()=>{const st=r.result.transaction('kv',m==='get'?'readonly':'readwrite').objectStore('kv'),q=m==='get'?st.get('dir'):st.put(v,'dir');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}});
+async function walk(dir,out){
+  const subs=[],pend=[];
+  for await(const [n,x] of dir.entries()){
+    if(x.kind==='directory')subs.push(x);
+    else if(/\.(mp3|m4a|flac|wav|ogg|aac|lrc)$/i.test(n))pend.push(x.getFile());
+  }
+  out.push(...await Promise.all(pend));
+  await pool(subs,6,d=>walk(d,out));
+  return out;
+}
+let SAVED=null;
+async function restoreFolder(ask){
+  if(!window.showDirectoryPicker)return false;
+  try{
+    SAVED=SAVED||await idb('get');if(!SAVED)return false;
+    let p=await SAVED.queryPermission({mode:'read'});
+    if(p!=='granted'&&ask)p=await SAVED.requestPermission({mode:'read'});
+    if(p!=='granted'){$('lrec').textContent='Reconectar carpeta «'+SAVED.name+'»';$('lrec').hidden=false;return false}
+    await scan(await walk(SAVED,[]),!ask);return true;
+  }catch(e){return false}
+}
+$('lrec').onclick=()=>restoreFolder(true);
+$('dir').addEventListener('click',async e=>{
+  if(!window.showDirectoryPicker)return;
+  e.preventDefault();
+  try{const d=await showDirectoryPicker({mode:'read'});SAVED=d;try{await idb('set',d)}catch(x){}await scan(await walk(d,[]))}catch(x){}
+});
+restoreFolder(false);
+$('libopen').onclick=()=>{renderLib();setLib(true);if(!LIB.some(a=>!a.sp))restoreFolder(true)};
 $('lclose').onclick=()=>setLib(false);
 $('lshuf').onclick=()=>{if(!LIB.length)return;Q=LIB.flatMap(a=>a.tracks).map(x=>({f:x.f,lrc:x.lrc,title:x.title}));shuffle=true;$('shuf').setAttribute('aria-pressed',true);setLib(false);go(Math.floor(Math.random()*Q.length))};
 aud.onended=()=>next(true);

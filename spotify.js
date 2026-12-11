@@ -34,7 +34,7 @@ async function login(){
 function logout(){
   ls.del(K.tok);tk=null;if(player){player.disconnect();player=null}dev=null;
   if(mode==='spotify'){mode='local';useAudio=false;setUI(false)}
-  LIB=LIB.filter(a=>!a.sp);renderLib();$('spbtn').setAttribute('aria-pressed',false);msg('Sesión cerrada',true);
+  LIB=LIB.filter(a=>!a.sp);renderLib();$('spbtn').setAttribute('aria-pressed',false);msg('Sesión cerrada',true);if(!LIB.some(a=>!a.sp))restoreFolder(true);
 }
 function initPlayer(){
   if(player)return;
