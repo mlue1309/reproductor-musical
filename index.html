@@ -69,7 +69,7 @@
     <p class="hint" id="spmsg">Necesitas Spotify Premium.</p>
   </div>
   <div class="lib" id="lib" role="dialog" aria-label="Álbumes">
-    <div class="sh"><h2>Álbumes <small style="opacity:.4;font-weight:400">v9</small></h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lrec" hidden></button><button class="pill" id="lclear">Vaciar carpetas</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
+    <div class="sh"><h2>Álbumes <small style="opacity:.4;font-weight:400">v10</small></h2><span class="lstat" id="lstat"></span><button class="pill" id="lshuf">Todo aleatorio</button><button class="pill" id="lkeep" aria-pressed="false"></button><button class="pill" id="lrec" hidden></button><button class="pill" id="lclear">Vaciar biblioteca</button><button class="x" id="lclose" aria-label="Cerrar">✕</button></div>
     <div class="tools"><input class="inp" id="lq" type="search" placeholder="Buscar álbum, artista o playlist"><select class="inp" id="lsort" aria-label="Ordenar"><option value="name">A–Z</option><option value="artist">Artista</option><option value="n">Más canciones</option></select></div>
     <div class="opts chips" id="lchips"><button class="pill" data-v="all" aria-pressed="true">Todo</button><button class="pill" data-v="album" aria-pressed="false">Álbumes</button><button class="pill" data-v="playlist" aria-pressed="false">Playlists</button><button class="pill" data-v="local" aria-pressed="false">Mis archivos</button></div>
     <div class="lgrid" id="lgrid"></div>
@@ -198,13 +198,14 @@ async function load(files){
 function renderQ(){
   const q=$('qlist');q.innerHTML='';
   if(!Q.length){q.textContent='Carga varias canciones o una carpeta para armar tu lista.';return}
-  Q.forEach((it,i)=>{const b=document.createElement('button');b.className='qi';b.textContent=it.title||base(it.f.name);b.setAttribute('aria-current',i===qi);b.onclick=()=>go(i);q.appendChild(b)});
+  Q.forEach((it,i)=>{const b=document.createElement('button');b.className='qi';b.textContent=it.title||base(it.name||it.f.name);b.setAttribute('aria-current',i===qi);b.onclick=()=>go(i);q.appendChild(b)});
 }
 async function go(i){
   qi=(i+Q.length)%Q.length;renderQ();
   if(Q[qi].uri){SP.playIndex(qi);return}
   if(mode==='spotify'){SP.stop();mode='local'}
-  const my=++token,au=Q[qi].f,lf=Q[qi].lrc;
+  const my=++token,lf=Q[qi].lrc;let au=Q[qi].f;
+  if(!au){au=await dbFile(Q[qi]);if(my!==token)return;if(!au){status('No encontré el archivo guardado');return}}
   aud.src=URL.createObjectURL(au);useAudio=true;t=0;
   const fn=base(au.name);$('ttl').textContent=fn;who='';status('');
   setPlaying(true);
@@ -234,6 +235,25 @@ async function thumb(p){
     const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);
     return await new Promise(r=>c.toBlob(b=>r(b||raw),'image/jpeg',.8))}catch(e){return raw}
 }
+/* Biblioteca guardada en la app (IndexedDB): funciona en cualquier navegador, también en el celular */
+let ldbP=null;
+const ldb=()=>ldbP||(ldbP=new Promise((res,rej)=>{const r=indexedDB.open('disco-lib',1);r.onupgradeneeded=()=>{r.result.createObjectStore('files');r.result.createObjectStore('tracks')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+const lreq=q=>new Promise(res=>{q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)});
+const lput=(db,st,k,v)=>new Promise(res=>{try{const t=db.transaction(st,'readwrite');t.objectStore(st).put(v,k);t.oncomplete=()=>res(true);t.onerror=t.onabort=()=>res(false)}catch(e){res(false)}});
+const KEEP=()=>{try{const v=localStorage.getItem('disc.keep');return v===null?!window.showDirectoryPicker:v==='1'}catch(e){return false}};
+async function dbFile(t){try{const db=await ldb(),b=await lreq(db.transaction('files').objectStore('files').get(t.id));return b?new File([b],t.name,{type:t.type||b.type}):null}catch(e){return null}}
+async function loadStored(){
+  try{
+    const db=await ldb(),all=await lreq(db.transaction('tracks').objectStore('tracks').getAll());
+    if(!all||!all.length)return;
+    const map=new Map();LIB.filter(a=>!a.sp).forEach(a=>map.set(a.name,a));
+    all.forEach(m=>{const al=m.album||'Sin álbum';let a=map.get(al);if(!a){a={name:al,artist:m.artist,cover:null,tracks:[]};map.set(al,a)}
+      if(!a.cover&&m.cover)a.cover=`url("${URL.createObjectURL(m.cover)}")`;
+      if(!a.tracks.some(t=>t.key===m.id))a.tracks.push({key:m.id,id:m.id,name:m.name,type:m.type,f:null,title:m.title,n:m.n,lrc:m.lrcText?{text:async()=>m.lrcText}:null})});
+    map.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.name.localeCompare(y.name,undefined,{numeric:true})));
+    LIB=[...[...map.values()].sort((x,y)=>x.name.localeCompare(y.name)),...LIB.filter(a=>a.sp)];
+  }catch(e){}
+}
 let scanQ=Promise.resolve(),scanN=0;
 function prog(t,p){const b=$('prog');b.hidden=!t;if(t){$('progt').textContent=t;$('progi').style.width=((p||0)*100)+'%'}}
 function scan(files,quiet){
@@ -248,9 +268,11 @@ async function scanRun(files,quiet){
   if(!quiet)setLib(true);
   prog('Preparando…',0);
   let db=null;try{db=await mdb()}catch(e){}
+  const keep=KEEP();let ldbh=null,known=new Set(),full=false,saved=0;
+  if(keep){try{ldbh=await ldb();known=new Set(await lreq(ldbh.transaction('tracks').objectStore('tracks').getAllKeys())||[]);if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){ldbh=null}}
   const map=new Map(),total=aus.length;LIB.filter(a=>!a.sp).forEach(a=>map.set(a.name,a));let done=0,last=performance.now();
   const flush=()=>{
-    map.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.f.name.localeCompare(y.f.name,undefined,{numeric:true})));
+    map.forEach(a=>a.tracks.sort((x,y)=>x.n-y.n||x.name.localeCompare(y.name,undefined,{numeric:true})));
     LIB=[...[...map.values()].sort((x,y)=>x.name.localeCompare(y.name)),...LIB.filter(a=>a.sp)];
     if($('lib').classList.contains('open'))renderLib();
   };
@@ -261,11 +283,16 @@ async function scanRun(files,quiet){
     const al=m.album||'Sin álbum';
     let a=map.get(al);if(!a){a={name:al,artist:m.artist,cover:null,tracks:[]};map.set(al,a)}
     if(!a.cover&&m.cover)a.cover=`url("${URL.createObjectURL(m.cover)}")`;
-    if(!a.tracks.some(t=>t.key===key))a.tracks.push({key,f,title:m.title,n:m.n,lrc:lrcs.get(base(f.name).toLowerCase())||null});
+    const lf0=lrcs.get(base(f.name).toLowerCase())||null;
+    if(keep&&ldbh&&!known.has(key)&&!full){
+      let lt=null;if(lf0){try{lt=await lf0.text()}catch(e){}}
+      if(await lput(ldbh,'files',key,f)&&await lput(ldbh,'tracks',key,{id:key,name:f.name,type:f.type,size:f.size,album:m.album,artist:m.artist,title:m.title,n:m.n,cover:m.cover,lrcText:lt}))saved++;else full=true;
+    }
+    if(!a.tracks.some(t=>t.key===key))a.tracks.push({key,id:key,name:f.name,type:f.type,f,title:m.title,n:m.n,lrc:lf0});
     done++;$('lstat').textContent='Leyendo '+done+' de '+total;prog('Leyendo '+done+' de '+total,done/total);
     if(performance.now()-last>1500){last=performance.now();flush()}
   });
-  flush();$('lstat').textContent=map.size+' álbumes · '+[...map.values()].reduce((s,a)=>s+a.tracks.length,0)+' canciones';$('lrec').hidden=true;prog('Listo · '+map.size+' álbumes en total',1);
+  flush();$('lstat').textContent=map.size+' álbumes · '+[...map.values()].reduce((s,a)=>s+a.tracks.length,0)+' canciones';$('lrec').hidden=true;prog('Listo · '+map.size+' álbumes'+(keep?(saved?' · '+saved+' canciones guardadas':' · ya estaban guardadas')+(full?' · sin espacio para guardar el resto':''):''),1);
 }
 let LF={q:'',sort:'name',f:'all'};
 function renderLib(){
@@ -285,7 +312,7 @@ function renderLib(){
     b.querySelector('b').textContent=a.name;
     b.querySelector('small').textContent=a.sp?(a.sub||''):(a.artist?a.artist+' · ':'')+cnt(a)+' canciones';
     b.querySelector('.ty').textContent=a.sp?(a.sp.type==='playlist'?'Playlist':'Álbum · Spotify'):'Álbum · Archivos';
-    b.onclick=()=>{if(a.sp){setLib(false);SP.playEntry(a);return}Q=a.tracks.map(x=>({f:x.f,lrc:x.lrc,title:x.title}));setLib(false);go(0)};
+    b.onclick=()=>{if(a.sp){setLib(false);SP.playEntry(a);return}Q=a.tracks.map(x=>({f:x.f,id:x.id,name:x.name,type:x.type,lrc:x.lrc,title:x.title}));setLib(false);go(0)};
     g.appendChild(b)});
 }
 $('dir').onchange=e=>{scan(e.target.files);e.target.value=''};
@@ -326,8 +353,8 @@ async function restoreFolder(ask){
 }
 $('lrec').onclick=()=>restoreFolder(true);
 $('lclear').onclick=e=>{const b=e.currentTarget;
-  if(b.dataset.s!=='1'){b.dataset.s='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.s='';b.textContent='Vaciar carpetas'},3000);return}
-  b.dataset.s='';b.textContent='Vaciar carpetas';SAVED=[];saveList();LIB=LIB.filter(a=>a.sp);$('lrec').hidden=true;renderLib()};
+  if(b.dataset.s!=='1'){b.dataset.s='1';b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{b.dataset.s='';b.textContent='Vaciar biblioteca'},3000);return}
+  b.dataset.s='';b.textContent='Vaciar biblioteca';SAVED=[];saveList();ldb().then(db=>['files','tracks'].forEach(s=>db.transaction(s,'readwrite').objectStore(s).clear())).catch(()=>{});LIB=LIB.filter(a=>a.sp);$('lrec').hidden=true;renderLib()};
 $('dir').addEventListener('click',async e=>{
   if(!window.showDirectoryPicker)return;
   e.preventDefault();
@@ -339,10 +366,12 @@ $('dir').addEventListener('click',async e=>{
     prog('Buscando archivos…',0);await scan(await walk(d,[]));
   }catch(x){}
 });
-restoreFolder(false);
+function keepUI(){const b=$('lkeep'),k=KEEP();b.setAttribute('aria-pressed',k);b.textContent=k?'Guardar en la app: sí':'Guardar en la app: no'}
+$('lkeep').onclick=()=>{try{localStorage.setItem('disc.keep',KEEP()?'0':'1')}catch(e){}keepUI()};keepUI();
+loadStored().then(()=>restoreFolder(false));
 $('libopen').onclick=()=>{renderLib();setLib(true);if(!LIB.some(a=>!a.sp))restoreFolder(true)};
 $('lclose').onclick=()=>setLib(false);
-$('lshuf').onclick=()=>{if(!LIB.length)return;Q=LIB.flatMap(a=>a.tracks).map(x=>({f:x.f,lrc:x.lrc,title:x.title}));shuffle=true;$('shuf').setAttribute('aria-pressed',true);setLib(false);go(Math.floor(Math.random()*Q.length))};
+$('lshuf').onclick=()=>{if(!LIB.length)return;Q=LIB.flatMap(a=>a.tracks).map(x=>({f:x.f,id:x.id,name:x.name,type:x.type,lrc:x.lrc,title:x.title}));shuffle=true;$('shuf').setAttribute('aria-pressed',true);setLib(false);go(Math.floor(Math.random()*Q.length))};
 aud.onended=()=>next(true);
 $('prev').onclick=prev;$('next').onclick=()=>next(false);
 $('shuf').onclick=e=>{shuffle=!shuffle;e.currentTarget.setAttribute('aria-pressed',shuffle);if(mode==='spotify')SP.shuffle(shuffle)};
