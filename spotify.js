@@ -95,6 +95,14 @@ async function playEntry(a){
     Q=items;ctx=a.sp.uri;qi=0;renderQ();start({context_uri:a.sp.uri});
   }catch(e){msg('No pude abrir "'+a.name+'": '+e.message)}
 }
+async function tracksOf(a){
+  const art=z=>(z||[]).map(y=>y.name).join(', ');
+  if(a.sp.type==='album'){const j=await api('/albums/'+a.sp.id);return j.tracks.items.map(x=>({uri:x.uri,title:x.name,artist:art(x.artists)}))}
+  const j=await api('/playlists/'+a.sp.id+'/items?limit=100');
+  return j.items.map(x=>{const y=x.item||x.track;return y&&y.uri?{uri:y.uri,title:y.name,artist:art(y.artists)}:null}).filter(Boolean);
+}
+function playItems(items,i){Q=items.map(x=>({uri:x.uri,title:x.title}));ctx=null;qi=i||0;renderQ();start({uris:Q.map(x=>x.uri).slice(0,100),offset:{position:qi}})}
+async function queue(items){let n=0;for(const x of items){try{await api('/me/player/queue?uri='+encodeURIComponent(x.uri)+(dev?'&device_id='+dev:''),{method:'POST'});n++}catch(e){msg('No pude añadir: '+e.message);break}}return n}
 const flag=(p,v)=>dev&&api(p+v+'&device_id='+dev,{method:'PUT'}).catch(()=>{});
 function open(o){$('spsheet').classList.toggle('open',o);if(o){setSheet(false);setQ(false);setLib(false);$('spsheet').classList.add('open')}}
 $('spbtn').onclick=()=>open(!$('spsheet').classList.contains('open'));
@@ -114,7 +122,7 @@ return{
   pos,seek:s=>player&&player.seek(s*1000),toggle:p=>player&&(p?player.resume():player.pause()),
   next:()=>player&&player.nextTrack(),prev:()=>{if(pos()>3)seek(0);else player&&player.previousTrack()},
   stop:()=>{player&&player.pause()},get dur(){return st.dur},
-  playIndex:i=>start({context_uri:ctx,offset:{uri:Q[i].uri}}),playEntry,
+  playIndex:i=>start(ctx?{context_uri:ctx,offset:{uri:Q[i].uri}}:{uris:Q.map(x=>x.uri).slice(0,100),offset:{position:i}}),playEntry,tracksOf,playItems,queue,
   shuffle:b=>flag('/me/player/shuffle?state=',b),repeat:b=>flag('/me/player/repeat?state=',b?'context':'off')
 };
 })();
